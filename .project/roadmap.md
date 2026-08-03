@@ -1,0 +1,34 @@
+# Roadmap
+
+## Phase 1 — Portable interaction foundation
+
+Define Telegram-shaped updates, messages, callbacks, keyboards, and portable
+outgoing actions. Keep `github.com/go-telegram/bot` strictly at the Telegram
+transport boundary.
+
+## Phase 2 — Three runtime parity
+
+Run one template through Telegram polling/webhooks, the PWA, and BuildY. Every
+runtime must preserve the sync-before-session invariant.
+
+## Phase 3 — Media and update coverage
+
+Add portable media, commands, inline queries, message edits, reactions, and
+the corresponding Telegram Bot API adapter calls.
+
+## Phase 4 — Web Apps and Mini Apps
+
+Support `web_app` buttons, verified Telegram Web App data, and equivalent PWA
+and BuildY surfaces without embedding Telegram business logic in the core.
+
+## Phase 5 — Commerce and advanced Bot API
+
+Add payments, shipping, polls, business messages, moderation, and remaining
+Bot API methods through explicit outgoing contracts.
+
+## Security and privacy
+
+Privacy mode remains a template or tenant policy: `admin_open`, `admin_blind`,
+or `admin_grant`. Sync happens before any session handles an update. The Runner
+stays blind: it must not decrypt or log plaintext. Cursor SDK use belongs to
+the device-side BotApp bridge path, never to this core or the Runner.

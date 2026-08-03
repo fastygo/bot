@@ -41,11 +41,7 @@ func NewContext(u botapi.Update) *Context {
 }
 
 func (c *Context) Reply(text string, markup *botapi.ReplyMarkup) {
-	c.replies = append(c.replies, botapi.OutgoingMessage{
-		ChatID:      c.ChatID,
-		Text:        text,
-		ReplyMarkup: markup,
-	})
+	c.replies = append(c.replies, botapi.SendMessage(botapi.ChatID(c.ChatID), text, markup))
 }
 
 func (c *Context) Replies() []botapi.OutgoingMessage {

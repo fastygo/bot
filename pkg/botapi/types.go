@@ -8,6 +8,7 @@ type Update struct {
 	UpdateID      int64          `json:"update_id"`
 	Message       *Message       `json:"message,omitempty"`
 	CallbackQuery *CallbackQuery `json:"callback_query,omitempty"`
+	InlineQuery   *InlineQuery   `json:"inline_query,omitempty"`
 }
 
 type Message struct {
@@ -23,6 +24,15 @@ type CallbackQuery struct {
 	From    User     `json:"from"`
 	Message *Message `json:"message,omitempty"`
 	Data    string   `json:"data,omitempty"`
+}
+
+// InlineQuery is reserved for the portable inline-query workflow.
+type InlineQuery struct {
+	ID       string `json:"id"`
+	From     User   `json:"from"`
+	Query    string `json:"query,omitempty"`
+	Offset   string `json:"offset,omitempty"`
+	ChatType string `json:"chat_type,omitempty"`
 }
 
 type Chat struct {
@@ -50,17 +60,72 @@ type ReplyMarkup struct {
 }
 
 type InlineKeyboardButton struct {
-	Text         string `json:"text"`
-	CallbackData string `json:"callback_data,omitempty"`
-	URL          string `json:"url,omitempty"`
+	Text         string      `json:"text"`
+	CallbackData string      `json:"callback_data,omitempty"`
+	URL          string      `json:"url,omitempty"`
+	WebApp       *WebAppInfo `json:"web_app,omitempty"`
+}
+
+type WebAppInfo struct {
+	URL string `json:"url"`
 }
 
 type KeyboardButton struct {
-	Text string `json:"text"`
+	Text   string      `json:"text"`
+	WebApp *WebAppInfo `json:"web_app,omitempty"`
 }
 
+type OutgoingKind string
+
+const (
+	OutgoingMessageKind        OutgoingKind = "message"
+	OutgoingAnswerCallbackKind OutgoingKind = "answer_callback_query"
+	OutgoingEditMessageKind    OutgoingKind = "edit_message_text"
+	OutgoingChatActionKind     OutgoingKind = "send_chat_action"
+)
+
+// ChatID keeps the Telegram-shaped target while remaining portable across adapters.
+type ChatID int64
+
 type OutgoingMessage struct {
-	ChatID      int64        `json:"chat_id"`
-	Text        string       `json:"text"`
-	ReplyMarkup *ReplyMarkup `json:"reply_markup,omitempty"`
+	Kind            OutgoingKind `json:"kind,omitempty"`
+	ChatID          ChatID       `json:"chat_id,omitempty"`
+	MessageID       int64        `json:"message_id,omitempty"`
+	Text            string       `json:"text,omitempty"`
+	ReplyMarkup     *ReplyMarkup `json:"reply_markup,omitempty"`
+	CallbackQueryID string       `json:"callback_query_id,omitempty"`
+	ShowAlert       bool         `json:"show_alert,omitempty"`
+	ChatAction      string       `json:"chat_action,omitempty"`
+}
+
+func SendMessage(chatID ChatID, text string, markup *ReplyMarkup) OutgoingMessage {
+	return OutgoingMessage{
+		Kind:        OutgoingMessageKind,
+		ChatID:      chatID,
+		Text:        text,
+		ReplyMarkup: markup,
+	}
+}
+
+func AnswerCallbackQuery(callbackQueryID, text string, showAlert bool) OutgoingMessage {
+	return OutgoingMessage{
+		Kind:            OutgoingAnswerCallbackKind,
+		CallbackQueryID: callbackQueryID,
+		Text:            text,
+		ShowAlert:       showAlert,
+	}
+}
+
+func EditMessageText(chatID ChatID, messageID int64, text string, markup *ReplyMarkup) OutgoingMessage {
+	return OutgoingMessage{
+		Kind:        OutgoingEditMessageKind,
+		ChatID:      chatID,
+		MessageID:   messageID,
+		Text:        text,
+		ReplyMarkup: markup,
+	}
+}
+
+func SendChatAction(chatID ChatID, action string) OutgoingMessage {
+	return OutgoingMessage{Kind: OutgoingChatActionKind, ChatID: chatID, ChatAction: action}
 }

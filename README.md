@@ -23,12 +23,18 @@ User data privacy is a **template/tenant policy** (`admin_open` | `admin_blind` 
 | [`pkg/syncgate`](pkg/syncgate) | **No session start until remote tip is synced** |
 | [`pkg/privacy`](pkg/privacy) | Admin visibility modes |
 | [`pkg/envelope`](pkg/envelope) | Opaque signed ciphertext envelopes |
-| [`pkg/adapter`](pkg/adapter) | Adapter interface + pwa / telegram / buildy stubs |
+| [`pkg/adapter`](pkg/adapter) | Shared sync-gated adapter boundary |
+| [`pkg/telegram`](pkg/telegram) | go-telegram/bot polling and webhook transport |
 | [`pkg/runner`](pkg/runner) | Blind HTTPS tool API (BotFather-shaped token per tenant) |
 | [`pkg/templatepack`](pkg/templatepack) | Niche template packs |
 | [`panel`](panel) | Admin control-plane descriptors via `github.com/fastygo/panel` |
 
 Product UI lives in [`github.com/fastygo/botapp`](../@BotApp).
+
+## Project documentation
+
+The implementation roadmap, near-term plan, and LLM-friendly progress tracker
+are in [`.project/README.md`](.project/README.md).
 
 ## Invariants
 
