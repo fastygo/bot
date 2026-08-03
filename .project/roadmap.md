@@ -11,6 +11,10 @@ transport boundary.
 Run one template through Telegram polling/webhooks, the PWA, and BuildY. Every
 runtime must preserve the sync-before-session invariant.
 
+Product-facing interactive shells (for example YSelf admin chat) may use a
+separate UI stack such as Svelte ui8kit while still speaking `botapi` through an
+adapter. Visual chrome is never part of this core module.
+
 ## Phase 3 — Media and update coverage
 
 Add portable media, commands, inline queries, message edits, reactions, and
