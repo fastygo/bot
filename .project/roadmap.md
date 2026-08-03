@@ -17,8 +17,9 @@ adapter. Visual chrome is never part of this core module.
 
 ## Phase 3 — Media and update coverage
 
-Add portable media, commands, inline queries, message edits, reactions, and
-the corresponding Telegram Bot API adapter calls.
+The portable command catalog and incoming media contracts are available. Add
+outgoing media contracts, Telegram media mapping, inline queries, message edits,
+reactions, and the corresponding Telegram Bot API adapter calls.
 
 ## Phase 4 — Web Apps and Mini Apps
 

@@ -9,7 +9,8 @@
 
 ## Phase 2 — Media
 
-- [ ] Add portable media input and outgoing media contracts.
+- [x] Add portable media input contracts.
+- [~] Add portable outgoing photo contract; defer transport mapping.
 - [ ] Map essential Telegram media updates and send methods.
 
 ## Phase 3 — Webhooks
@@ -24,4 +25,5 @@
 
 ## Phase 5 — Extended Bot API
 
-- [ ] Add payments, polls, commands, moderation, and business methods by need.
+- [x] Add a portable command catalog and registry.
+- [ ] Add payments, polls, moderation, and business methods by need.

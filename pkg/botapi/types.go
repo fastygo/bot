@@ -12,11 +12,65 @@ type Update struct {
 }
 
 type Message struct {
-	MessageID int64     `json:"message_id"`
-	Date      time.Time `json:"date"`
-	Chat      Chat      `json:"chat"`
-	From      *User     `json:"from,omitempty"`
-	Text      string    `json:"text,omitempty"`
+	MessageID int64       `json:"message_id"`
+	Date      time.Time   `json:"date"`
+	Chat      Chat        `json:"chat"`
+	From      *User       `json:"from,omitempty"`
+	Text      string      `json:"text,omitempty"`
+	Photo     []PhotoSize `json:"photo,omitempty"`
+	Document  *Document   `json:"document,omitempty"`
+	Video     *Video      `json:"video,omitempty"`
+	Audio     *Audio      `json:"audio,omitempty"`
+	Voice     *Voice      `json:"voice,omitempty"`
+}
+
+// PhotoSize identifies one available size of an incoming photo.
+type PhotoSize struct {
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	FileSize     int64  `json:"file_size,omitempty"`
+}
+
+// Document identifies an incoming file attachment.
+type Document struct {
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	FileName     string `json:"file_name,omitempty"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
+}
+
+// Video identifies an incoming video attachment.
+type Video struct {
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Width        int    `json:"width"`
+	Height       int    `json:"height"`
+	Duration     int    `json:"duration"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
+}
+
+// Audio identifies an incoming audio attachment.
+type Audio struct {
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Duration     int    `json:"duration"`
+	Performer    string `json:"performer,omitempty"`
+	Title        string `json:"title,omitempty"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
+}
+
+// Voice identifies an incoming voice-message attachment.
+type Voice struct {
+	FileID       string `json:"file_id"`
+	FileUniqueID string `json:"file_unique_id,omitempty"`
+	Duration     int    `json:"duration"`
+	MimeType     string `json:"mime_type,omitempty"`
+	FileSize     int64  `json:"file_size,omitempty"`
 }
 
 type CallbackQuery struct {
@@ -79,6 +133,7 @@ type OutgoingKind string
 
 const (
 	OutgoingMessageKind        OutgoingKind = "message"
+	OutgoingPhotoKind          OutgoingKind = "photo"
 	OutgoingAnswerCallbackKind OutgoingKind = "answer_callback_query"
 	OutgoingEditMessageKind    OutgoingKind = "edit_message_text"
 	OutgoingChatActionKind     OutgoingKind = "send_chat_action"
@@ -88,14 +143,23 @@ const (
 type ChatID int64
 
 type OutgoingMessage struct {
-	Kind            OutgoingKind `json:"kind,omitempty"`
-	ChatID          ChatID       `json:"chat_id,omitempty"`
-	MessageID       int64        `json:"message_id,omitempty"`
-	Text            string       `json:"text,omitempty"`
-	ReplyMarkup     *ReplyMarkup `json:"reply_markup,omitempty"`
-	CallbackQueryID string       `json:"callback_query_id,omitempty"`
-	ShowAlert       bool         `json:"show_alert,omitempty"`
-	ChatAction      string       `json:"chat_action,omitempty"`
+	Kind            OutgoingKind   `json:"kind,omitempty"`
+	ChatID          ChatID         `json:"chat_id,omitempty"`
+	MessageID       int64          `json:"message_id,omitempty"`
+	Text            string         `json:"text,omitempty"`
+	ReplyMarkup     *ReplyMarkup   `json:"reply_markup,omitempty"`
+	CallbackQueryID string         `json:"callback_query_id,omitempty"`
+	ShowAlert       bool           `json:"show_alert,omitempty"`
+	ChatAction      string         `json:"chat_action,omitempty"`
+	Photo           *OutgoingPhoto `json:"photo,omitempty"`
+}
+
+// OutgoingPhoto identifies a photo prepared for a future transport mapping.
+// Exactly one of FileID or URL should be supplied by a caller.
+type OutgoingPhoto struct {
+	FileID  string `json:"file_id,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Caption string `json:"caption,omitempty"`
 }
 
 func SendMessage(chatID ChatID, text string, markup *ReplyMarkup) OutgoingMessage {

@@ -17,7 +17,9 @@
 ## Coverage
 
 - [x] Text messages, callback queries, and keyboards.
-- [ ] Media.
+- [x] Portable command catalog and registry.
+- [x] Incoming media contract stubs.
+- [ ] Telegram media mapping and outgoing media actions.
 - [ ] Web App verification and Mini Apps parity.
 - [ ] Payments and extended Bot API methods.
 
@@ -25,3 +27,5 @@
 
 - 2026-08-03: Added the go-telegram/bot transport boundary, portable outgoing
   actions, update mapping tests, and polling/webhook entry points.
+- 2026-08-03: Added the transport-neutral `/start` and `/help` command catalog,
+  registry tests, and incoming media contract stubs.
