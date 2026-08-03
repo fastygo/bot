@@ -1,0 +1,9 @@
+{
+  "id": "demo-assistant",
+  "title": "Demo Assistant",
+  "description": "Minimal Telegram-shaped assistant template for PWA / Telegram / BuildY.",
+  "privacy": "admin_blind",
+  "adapters": ["pwa", "telegram", "buildy"],
+  "prompts_dir": "prompts",
+  "skills_dir": "skills"
+}

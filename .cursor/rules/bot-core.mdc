@@ -1,0 +1,15 @@
+---
+description: FastyGo Bot core invariants
+alwaysApply: true
+---
+
+# Bot core
+
+- Module: `github.com/fastygo/bot`
+- Product UI: `github.com/fastygo/botapp` (Telegram-like PWA)
+- Adapters: `pwa`, `telegram`, `buildy` — same engine
+- Session: blocked until `syncgate` synced
+- Runner: blind; never decrypt / log plaintext
+- Privacy modes on template/tenant: `admin_open` | `admin_blind` | `admin_grant`
+- Per-agent keys for data when blind; logic separate
+- Panel (`panel/`) is admin control plane; chat UX is not Panel

@@ -1,0 +1,11 @@
+bin/
+dist/
+*.exe
+*.test
+.DS_Store
+.idea/
+.vscode/
+*.swp
+.env
+go.work
+go.work.sum
