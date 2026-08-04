@@ -11,8 +11,11 @@
 
 - [x] PWA adapter exists.
 - [x] Telegram adapter exists.
-- [x] BuildY adapter boundary exists.
-- [ ] BuildY executable session integration exists.
+- [x] BuildY adapter boundary exists (transport stub).
+- [~] BuildY **embed surface** for portable support bot (FAB MVP in BuildY;
+  not a coding Gateway runtime). See BotApp
+  [plan/support-bot.md](../../@BotApp/.project/plan/support-bot.md).
+- [ ] Support bot template wired 1:1 across pwa | telegram | buildy_embed.
 
 ## Coverage
 
