@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -20,6 +22,28 @@ func TestSQLiteStoreContract(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	runStoreContract(t, store)
+	if !HasCapability(store, CapDurable) {
+		t.Fatal("sqlite should be durable")
+	}
+}
+
+func TestPostgresStoreContract(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("BOT_RECORDS_TEST_DSN"))
+	if dsn == "" {
+		dsn = strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	}
+	if dsn == "" {
+		t.Skip("set BOT_RECORDS_TEST_DSN (or DATABASE_URL) to run Postgres RecordStore tests")
+	}
+	store, err := OpenPostgres(dsn)
+	if err != nil {
+		t.Fatalf("open postgres: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	runStoreContract(t, store)
+	if !HasCapability(store, CapDurable) {
+		t.Fatal("postgres should be durable")
+	}
 }
 
 func TestOpenDrivers(t *testing.T) {
@@ -36,6 +60,11 @@ func TestOpenDrivers(t *testing.T) {
 	}
 	_ = sqlStore.Close()
 
+	_, err = Open("postgres", "")
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("empty postgres dsn err = %v, want ErrInvalidInput", err)
+	}
+
 	_, err = Open("airtable", "")
 	if !errors.Is(err, ErrUnknownDriver) {
 		t.Fatalf("err = %v, want ErrUnknownDriver", err)
@@ -45,7 +74,7 @@ func TestOpenDrivers(t *testing.T) {
 func runStoreContract(t *testing.T, store Store) {
 	t.Helper()
 	ctx := context.Background()
-	tenant := "t1"
+	tenant := "t1-contract"
 	col := "notes"
 
 	_, err := store.Get(ctx, tenant, col, "missing")
@@ -85,7 +114,6 @@ func runStoreContract(t *testing.T, store Store) {
 		t.Fatalf("eq list = %#v", page)
 	}
 
-	// Pagination
 	for i := 0; i < 3; i++ {
 		_, err := store.Upsert(ctx, tenant, col, Record{
 			Payload: json.RawMessage(`{"text":"p","tag":"page"}`),

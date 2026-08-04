@@ -29,7 +29,7 @@ See [adr/002-data-ports-recordstore-first.md](adr/002-data-ports-recordstore-fir
 
 - [x] Define `RecordStore` + `Record` / small `Query` + `memory` driver.
 - [x] Add `sqlite` as default durable driver for BotApp.
-- [ ] Optional `postgres` driver when sharing an existing control-plane DB.
+- [x] Optional `postgres` driver when sharing an existing control-plane DB.
 - [x] Wire one collection end-to-end (`notes` via `/note` `/notes`) via ports.
 - [x] Keep blind Git / `envelope` opt-in experimental (no block on Records).
 - [ ] Defer Airtable / Sheets / other SaaS until Record base is boring.

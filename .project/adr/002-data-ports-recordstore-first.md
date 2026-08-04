@@ -60,7 +60,7 @@ List(ctx, tenant, collection, Query) (Page, error)
 |--------|-----|
 | `memory` | tests + demos |
 | `sqlite` | default durable local / single-node BotApp |
-| `postgres` | optional when the deploy already has Postgres (e.g. BuildY control plane) |
+| `postgres` | shared control-plane DB (`bot_records` table) |
 
 **Explicitly deferred:** Airtable, Google Sheets, MariaDB-as-first-class,
 Supabase-specific APIs, Mongo, etc. They may appear later as adapters that
@@ -121,7 +121,7 @@ Same PWA / Telegram / widget binary; different profile.
 
 1. [x] Define `Record` / `Query` / `RecordStore` in `fastygo/bot` + `memory` driver + tests.
 2. [x] Add `sqlite` driver as default durable path for BotApp.
-3. [ ] Optional `postgres` when sharing BuildY’s DB is measured and wanted.
+3. [x] Optional `postgres` when sharing BuildY’s DB is measured and wanted.
 4. [x] Wire one collection end-to-end (`notes` via `/note` `/notes`) through
    support + botruntime — all surfaces.
 5. Leave Airtable/Sheets and production envelope crypto for a later ADR after

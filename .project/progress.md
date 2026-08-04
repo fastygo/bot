@@ -11,9 +11,9 @@
 
 - [x] ADR 002: RecordStore first; blind Git experimental
       ([adr/002-data-ports-recordstore-first.md](adr/002-data-ports-recordstore-first.md)).
-- [x] `RecordStore` + `memory` + `sqlite` (`pkg/records`).
+- [x] `RecordStore` + `memory` + `sqlite` + `postgres` (`pkg/records`).
 - [x] One collection wired through the shared template (`notes` / `/note` `/notes`).
-- [ ] Optional `postgres` driver.
+- [x] Optional `postgres` driver (`bot_records` table; DSN via env).
 
 ## Runtime parity
 
@@ -43,3 +43,5 @@
   not the default path for CRM rows.
 - 2026-08-04: Shipped `pkg/records` (memory+sqlite) and BotApp `notes`
   collection (`/note`, `/notes`) on PWA/Telegram/support engines.
+- 2026-08-04: Added `postgres` RecordStore driver (`bot_records` JSONB);
+  opt-in via `BOTAPP_RECORDS_DRIVER=postgres` + DSN / `DATABASE_URL`.
