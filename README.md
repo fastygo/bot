@@ -10,9 +10,13 @@ One bot logic, three adapters (stabilize first, split later):
 | `telegram` | Optional real Telegram Bot API transport |
 | `buildy` | BuildY / agent session as the same bot instance |
 
-Shared medium: **private Git** as an untrusted encrypted object store.  
+Shared medium (near-term): **`RecordStore`** for industry app data
+(`sqlite` default durable path — [ADR 002](.project/adr/002-data-ports-recordstore-first.md)).  
+Optional experiment: **private Git** as an untrusted encrypted object store
+(`envelope` + blind Runner).  
 Admin works in Cursor on decrypted **logic** (prompts, skills, tools).  
-User data privacy is a **template/tenant policy** (`admin_open` | `admin_blind` | `admin_grant`).
+User data privacy modes (`admin_open` | `admin_blind` | `admin_grant`) apply to
+the experimental sync track, not as the only way to store CRM rows.
 
 ## Packages
 
@@ -38,11 +42,12 @@ are in [`.project/README.md`](.project/README.md).
 
 ## Invariants
 
-1. Session must not start until `syncgate` reports tip synced.
-2. Runner never decrypts or logs plaintext bodies.
-3. Markdown / CRM plaintext is never a git-tracked remote artifact.
-4. Per-agent keys for data when `admin_blind`; logic keys separate.
-5. One Cursor SDK key and one Git remote per tenant during stabilization.
+1. Session must not start until `syncgate` reports tip synced **when blind sync is enabled**.
+2. Runner never decrypts or logs plaintext bodies (experimental blind path).
+3. Markdown / CRM plaintext is never a git-tracked **ciphertext** remote artifact.
+4. Industry CRUD uses `RecordStore` (ADR 002); Git envelopes are opt-in.
+5. Per-agent keys for data when `admin_blind`; logic keys separate (experiment).
+6. One Cursor SDK key per tenant during stabilization; Git remote only if sync experiment is on.
 
 ## Quick test
 

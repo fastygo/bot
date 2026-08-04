@@ -7,15 +7,23 @@
 - [x] Telegram long polling reaches the same engine through the gate.
 - [x] Telegram webhook handler is available for integration.
 
+## Data ports
+
+- [x] ADR 002: RecordStore first; blind Git experimental
+      ([adr/002-data-ports-recordstore-first.md](adr/002-data-ports-recordstore-first.md)).
+- [x] `RecordStore` + `memory` + `sqlite` (`pkg/records`).
+- [x] One collection wired through the shared template (`notes` / `/note` `/notes`).
+- [ ] Optional `postgres` driver.
+
 ## Runtime parity
 
 - [x] PWA adapter exists.
 - [x] Telegram adapter exists.
 - [x] BuildY adapter boundary exists (transport stub).
-- [~] BuildY **embed surface** for portable support bot (FAB MVP in BuildY;
-  not a coding Gateway runtime). See BotApp
-  [plan/support-bot.md](../../@BotApp/.project/plan/support-bot.md).
-- [ ] Support bot template wired 1:1 across pwa | telegram | buildy_embed.
+- [x] BuildY **embed surface** for portable support bot (FAB + BotApp template
+      S1–S4). See BotApp
+      [plan/support-bot.md](../../@BotApp/.project/plan/support-bot.md).
+- [~] Durable Records behind the same template (Phase 6).
 
 ## Coverage
 
@@ -30,5 +38,8 @@
 
 - 2026-08-03: Added the go-telegram/bot transport boundary, portable outgoing
   actions, update mapping tests, and polling/webhook entry points.
-- 2026-08-03: Added the transport-neutral `/start` and `/help` command catalog,
-  registry tests, and incoming media contract stubs.
+- 2026-08-04: ADR 002 — industry `RecordStore` as durable base (`memory` /
+  `sqlite` / optional `postgres`); blind Git ciphertext marked experimental,
+  not the default path for CRM rows.
+- 2026-08-04: Shipped `pkg/records` (memory+sqlite) and BotApp `notes`
+  collection (`/note`, `/notes`) on PWA/Telegram/support engines.
