@@ -140,9 +140,11 @@ func NewHub(opts ...Option) *Hub {
 }
 
 // Auth returns the session authenticator.
-func (h *Hub) Auth() *identity.Authenticator  { return h.auth }
+func (h *Hub) Auth() *identity.Authenticator { return h.auth }
+
 // Links returns the identity link store.
-func (h *Hub) Links() *link.MemoryStore       { return h.links }
+func (h *Hub) Links() *link.MemoryStore { return h.links }
+
 // Allocator returns the local chat id allocator.
 func (h *Hub) Allocator() *identity.Allocator { return h.alloc }
 

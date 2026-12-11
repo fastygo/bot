@@ -33,8 +33,8 @@ type Envelope struct {
 	ParentSeq  uint64 `json:"parent_seq"`
 	Alg        string `json:"alg"`
 	Nonce      string `json:"nonce"`
-	Ciphertext string `json:"ciphertext"` // base64
-	Signature  string `json:"signature"`  // hex HMAC for v0 stub
+	Ciphertext string `json:"ciphertext"`  // base64
+	Signature  string `json:"signature"`   // hex HMAC for v0 stub
 	WriterRole string `json:"writer_role"` // state | bot | admin
 }
 

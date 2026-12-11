@@ -11,10 +11,10 @@ import (
 type Capability string
 
 const (
-	CapTenantRead  Capability = "bot.tenant.read"
+	CapTenantRead   Capability = "bot.tenant.read"
 	CapTenantManage Capability = "bot.tenant.manage"
 	CapLogicPublish Capability = "bot.logic.publish"
-	CapMonitorLLM  Capability = "bot.monitor.llm"
+	CapMonitorLLM   Capability = "bot.monitor.llm"
 )
 
 // Principal is the operator identity with the capabilities it holds.
@@ -41,30 +41,30 @@ func NewAdminPanel() (*panel.Panel[Principal, Capability], error) {
 	}
 	if err := p.AddPages(
 		panel.Page[Capability]{
-			ID:    "tenants",
-			Kind:  panel.PageDashboard,
-			Title: "Tenants",
-			Path:  "/admin/bot/tenants",
+			ID:         "tenants",
+			Kind:       panel.PageDashboard,
+			Title:      "Tenants",
+			Path:       "/admin/bot/tenants",
 			Capability: CapTenantRead,
 			Navigation: panel.MenuItem[Capability]{
 				ID: "tenants", Label: "Tenants", Path: "/admin/bot/tenants", Order: 1,
 			},
 		},
 		panel.Page[Capability]{
-			ID:    "templates",
-			Kind:  panel.PageCustom,
-			Title: "Templates",
-			Path:  "/admin/bot/templates",
+			ID:         "templates",
+			Kind:       panel.PageCustom,
+			Title:      "Templates",
+			Path:       "/admin/bot/templates",
 			Capability: CapTenantRead,
 			Navigation: panel.MenuItem[Capability]{
 				ID: "templates", Label: "Templates", Path: "/admin/bot/templates", Order: 2,
 			},
 		},
 		panel.Page[Capability]{
-			ID:    "llm-monitor",
-			Kind:  panel.PageReport,
-			Title: "LLM Monitor",
-			Path:  "/admin/bot/llm",
+			ID:         "llm-monitor",
+			Kind:       panel.PageReport,
+			Title:      "LLM Monitor",
+			Path:       "/admin/bot/llm",
 			Capability: CapMonitorLLM,
 			Navigation: panel.MenuItem[Capability]{
 				ID: "llm-monitor", Label: "LLM Monitor", Path: "/admin/bot/llm", Order: 3,
