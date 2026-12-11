@@ -61,6 +61,16 @@ func NewContext(u botapi.Update) *Context {
 			c.InlineMessageID = u.ChosenInlineResult.InlineMessageID
 		}
 	}
+	if u.MyChatMember != nil {
+		c.ChatID = u.MyChatMember.Chat.ID
+		from := u.MyChatMember.From
+		c.From = &from
+	}
+	if u.ChatMember != nil {
+		c.ChatID = u.ChatMember.Chat.ID
+		from := u.ChatMember.From
+		c.From = &from
+	}
 	return c
 }
 

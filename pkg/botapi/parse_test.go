@@ -42,4 +42,16 @@ func TestOutgoingHelpers(t *testing.T) {
 	if edit.Kind != OutgoingEditMessageKind || edit.InlineMessageID != "im-1" {
 		t.Fatalf("EditInlineMessageText: %+v", edit)
 	}
+	btn := WebAppInlineButton("Open", "https://example/app")
+	if btn.WebApp == nil || btn.WebApp.URL != "https://example/app" {
+		t.Fatalf("WebAppInlineButton: %+v", btn)
+	}
+	kb := WebAppKeyboardButton("Open", "https://example/app")
+	if kb.WebApp == nil {
+		t.Fatalf("WebAppKeyboardButton: %+v", kb)
+	}
+	menu := MenuButtonWebAppValue("App", "https://example/app")
+	if menu.Type != MenuButtonWebApp || menu.WebApp.URL == "" {
+		t.Fatalf("menu: %+v", menu)
+	}
 }

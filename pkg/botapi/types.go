@@ -10,6 +10,18 @@ type Update struct {
 	CallbackQuery      *CallbackQuery      `json:"callback_query,omitempty"`
 	InlineQuery        *InlineQuery        `json:"inline_query,omitempty"`
 	ChosenInlineResult *ChosenInlineResult `json:"chosen_inline_result,omitempty"`
+	MyChatMember       *ChatMemberUpdated  `json:"my_chat_member,omitempty"`
+	ChatMember         *ChatMemberUpdated  `json:"chat_member,omitempty"`
+}
+
+// ChatMemberUpdated is a portable my_chat_member / chat_member payload.
+type ChatMemberUpdated struct {
+	Chat      Chat      `json:"chat"`
+	From      User      `json:"from"`
+	Date      time.Time `json:"date"`
+	OldStatus string    `json:"old_status"`
+	NewStatus string    `json:"new_status"`
+	User      *User     `json:"user,omitempty"`
 }
 
 type Message struct {
@@ -152,6 +164,34 @@ type WebAppInfo struct {
 type KeyboardButton struct {
 	Text   string      `json:"text"`
 	WebApp *WebAppInfo `json:"web_app,omitempty"`
+}
+
+const (
+	MenuButtonCommands = "commands"
+	MenuButtonWebApp   = "web_app"
+	MenuButtonDefault  = "default"
+)
+
+// MenuButton is a portable setChatMenuButton payload.
+type MenuButton struct {
+	Type   string      `json:"type"`
+	Text   string      `json:"text,omitempty"`
+	WebApp *WebAppInfo `json:"web_app,omitempty"`
+}
+
+// WebAppInlineButton is an inline keyboard button that opens a Mini App.
+func WebAppInlineButton(text, url string) InlineKeyboardButton {
+	return InlineKeyboardButton{Text: text, WebApp: &WebAppInfo{URL: url}}
+}
+
+// WebAppKeyboardButton is a reply-keyboard button that opens a Mini App.
+func WebAppKeyboardButton(text, url string) KeyboardButton {
+	return KeyboardButton{Text: text, WebApp: &WebAppInfo{URL: url}}
+}
+
+// MenuButtonWebAppValue builds a MenuButtonWebApp for setChatMenuButton.
+func MenuButtonWebAppValue(text, url string) MenuButton {
+	return MenuButton{Type: MenuButtonWebApp, Text: text, WebApp: &WebAppInfo{URL: url}}
 }
 
 type OutgoingKind string

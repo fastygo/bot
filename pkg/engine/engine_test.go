@@ -93,6 +93,19 @@ func TestNewContext_InlineQueryAndChosenResult(t *testing.T) {
 	}
 }
 
+func TestNewContext_MyChatMember(t *testing.T) {
+	c := NewContext(botapi.Update{
+		MyChatMember: &botapi.ChatMemberUpdated{
+			Chat:      botapi.Chat{ID: 5, Type: "private"},
+			From:      botapi.User{ID: 8, FirstName: "A"},
+			NewStatus: "kicked",
+		},
+	})
+	if c.ChatID != 5 || c.From == nil || c.From.ID != 8 {
+		t.Fatalf("%+v", c)
+	}
+}
+
 func TestReplyHTMLAndCaptionFallback(t *testing.T) {
 	b := New(func(_ context.Context, c *Context) error {
 		c.ReplyHTML("<b>"+botapi.EscapeHTML(c.Text)+"</b>", nil)

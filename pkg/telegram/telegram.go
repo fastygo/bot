@@ -4,12 +4,14 @@ package telegram
 import (
 	"context"
 	"log/slog"
-	"strings"
 	"time"
 
 	coreadapter "github.com/fastygo/bot/pkg/adapter"
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/clock"
 	"github.com/fastygo/bot/pkg/engine"
+	"github.com/fastygo/bot/pkg/events"
+	"github.com/fastygo/bot/pkg/metrics"
 	"github.com/fastygo/bot/pkg/syncgate"
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -21,6 +23,9 @@ import (
 const DefaultWorkers = 4
 
 // Options configures polling, webhook verification, and test doubles.
+// Reliability features (queue, dedup, recipient store, async webhook) are
+// opt-in: the zero value preserves previous send-immediately / sync-webhook
+// behaviour.
 type Options struct {
 	// AllowedUpdates is sent to getUpdates. nil uses DefaultAllowedUpdates.
 	// A non-nil empty slice omits the filter so Telegram uses its own default.
@@ -36,6 +41,26 @@ type Options struct {
 	ServerURL string
 	// HTTPClient overrides the Bot API HTTP client.
 	HTTPClient tgbot.HttpClient
+
+	// Dedup, when set, drops duplicate update_id values (webhook and polling).
+	Dedup DedupStore
+	// Recipients, when set, skips sends to inactive chats and records
+	// my_chat_member / 403 Forbidden.
+	Recipients RecipientStore
+	// Queue enables the outbound send queue with Telegram rate limits.
+	Queue *QueueConfig
+	// AsyncWebhook acks HTTP 200 first and processes via a bounded worker pool.
+	AsyncWebhook bool
+	// WebhookQueueSize is the async webhook job buffer (backpressure). 0 → 64.
+	WebhookQueueSize int
+	// Clock overrides wall time (tests).
+	Clock clock.Clock
+	// Metrics is an optional registry for queue/send/dedup series.
+	Metrics *metrics.Registry
+	// Events is an optional outbound event emitter.
+	Events events.Emitter
+	// ShutdownTimeout is used after polling stops to drain the send queue.
+	ShutdownTimeout time.Duration
 }
 
 // DefaultAllowedUpdates are the update types this wrapper maps into botapi.
@@ -45,6 +70,8 @@ func DefaultAllowedUpdates() []string {
 		models.AllowedUpdateCallbackQuery,
 		models.AllowedUpdateInlineQuery,
 		models.AllowedUpdateChosenInlineResult,
+		models.AllowedUpdateMyChatMember,
+		models.AllowedUpdateChatMember,
 	}
 }
 
@@ -94,6 +121,12 @@ func MapUpdate(update *models.Update) botapi.Update {
 			InlineMessageID: chosen.InlineMessageID,
 			Query:           chosen.Query,
 		}
+	}
+	if update.MyChatMember != nil {
+		out.MyChatMember = mapChatMemberUpdated(update.MyChatMember)
+	}
+	if update.ChatMember != nil {
+		out.ChatMember = mapChatMemberUpdated(update.ChatMember)
 	}
 	return out
 }
@@ -260,18 +293,159 @@ type Transport struct {
 	gate    *syncgate.Gate
 	engine  *engine.Bot
 	adapter *coreadapter.TelegramAdapter
+	opts    Options
+	queue   *SendQueue
+	clk     clock.Clock
+	metrics *metrics.Registry
+	events  events.Emitter
 }
 
 func New(gate *syncgate.Gate, engineBot *engine.Bot) *Transport {
-	return &Transport{gate: gate, engine: engineBot, adapter: coreadapter.NewTelegram()}
+	return NewWithOptions(gate, engineBot, Options{})
+}
+
+func NewWithOptions(gate *syncgate.Gate, engineBot *engine.Bot, opts Options) *Transport {
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.Real()
+	}
+	return &Transport{
+		gate:    gate,
+		engine:  engineBot,
+		adapter: coreadapter.NewTelegram(),
+		opts:    opts,
+		clk:     clk,
+		metrics: opts.Metrics,
+		events:  opts.Events,
+	}
 }
 
 func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.Update) error {
-	replies, err := t.adapter.HandleUpdate(ctx, t.engine, t.gate, MapUpdate(update))
+	mapped := MapUpdate(update)
+	t.noteMember(mapped)
+	if t.opts.Dedup != nil && t.opts.Dedup.Seen(mapped.UpdateID, t.clk.Now()) {
+		if t.metrics != nil {
+			t.metrics.Inc("bot_dedup_hits_total")
+		}
+		return nil
+	}
+	if mapped.Message != nil {
+		events.Emit(t.events, ctx, events.Event{
+			Type:     events.TypeMessageReceived,
+			At:       t.clk.Now(),
+			ChatID:   mapped.Message.Chat.ID,
+			UpdateID: mapped.UpdateID,
+			Channel:  "telegram",
+		})
+	}
+	replies, err := t.adapter.HandleUpdate(ctx, t.engine, t.gate, mapped)
 	if err != nil {
 		return err
 	}
-	return ApplyOutgoing(ctx, bot, replies)
+	return t.dispatch(ctx, bot, replies)
+}
+
+func (t *Transport) noteMember(u botapi.Update) {
+	m := u.MyChatMember
+	if m == nil {
+		m = u.ChatMember
+	}
+	if m == nil || t.opts.Recipients == nil {
+		return
+	}
+	status := RecipientActive
+	reason := m.NewStatus
+	if inactiveStatus(m.NewStatus) {
+		status = RecipientInactive
+	}
+	userID := m.From.ID
+	if m.User != nil {
+		userID = m.User.ID
+	}
+	t.opts.Recipients.Set(Recipient{
+		ChatID:    m.Chat.ID,
+		UserID:    userID,
+		Kind:      KindFromChatType(m.Chat.Type),
+		Status:    status,
+		Reason:    reason,
+		UpdatedAt: t.clk.Now(),
+	})
+	typ := events.TypeRecipientActive
+	if status == RecipientInactive {
+		typ = events.TypeRecipientBlocked
+	}
+	events.Emit(t.events, context.Background(), events.Event{
+		Type:     typ,
+		At:       t.clk.Now(),
+		ChatID:   m.Chat.ID,
+		UpdateID: u.UpdateID,
+		Channel:  "telegram",
+		Error:    reason,
+	})
+}
+
+func (t *Transport) dispatch(ctx context.Context, bot *tgbot.Bot, replies []botapi.OutgoingMessage) error {
+	if len(replies) == 0 {
+		return nil
+	}
+	chatID := chatIDOf(replies)
+	kind := ChatPrivate
+	if t.opts.Recipients != nil {
+		if r, ok := t.opts.Recipients.Get(chatID); ok {
+			kind = r.Kind
+			if r.Status == RecipientInactive {
+				return nil
+			}
+		}
+	}
+	send := func(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+		return t.apply(ctx, bot, msgs)
+	}
+	if t.queue != nil {
+		return t.queue.Submit(ctx, PriorityInteractive, chatID, kind, replies)
+	}
+	return send(ctx, replies)
+}
+
+func (t *Transport) apply(ctx context.Context, bot *tgbot.Bot, replies []botapi.OutgoingMessage) error {
+	err := ApplyOutgoing(ctx, bot, replies)
+	if err == nil {
+		return nil
+	}
+	if isForbidden(err) {
+		chatID := chatIDOf(replies)
+		if t.opts.Recipients != nil && chatID != 0 {
+			r, _ := t.opts.Recipients.Get(chatID)
+			r.ChatID = chatID
+			r.Status = RecipientInactive
+			r.Reason = "forbidden"
+			r.UpdatedAt = t.clk.Now()
+			t.opts.Recipients.Set(r)
+		}
+		events.Emit(t.events, ctx, events.Event{
+			Type:    events.TypeRecipientBlocked,
+			At:      t.clk.Now(),
+			ChatID:  chatID,
+			Channel: "telegram",
+			Error:   "forbidden",
+		})
+		events.Emit(t.events, ctx, events.Event{
+			Type:    events.TypeDeliveryFailed,
+			At:      t.clk.Now(),
+			ChatID:  chatID,
+			Channel: "telegram",
+			Error:   "forbidden",
+		})
+	} else {
+		events.Emit(t.events, ctx, events.Event{
+			Type:    events.TypeDeliveryFailed,
+			At:      t.clk.Now(),
+			ChatID:  chatIDOf(replies),
+			Channel: "telegram",
+			Error:   Redact(err.Error()),
+		})
+	}
+	return err
 }
 
 func (t *Transport) handler(ctx context.Context, bot *tgbot.Bot, update *models.Update) {
@@ -296,7 +470,7 @@ func newBot(token string, transport *Transport, opts Options) (*tgbot.Bot, error
 			if err == nil {
 				return
 			}
-			slog.Error("telegram library", "error", redactToken(err.Error(), token))
+			slog.Error("telegram library", "error", Redact(err.Error(), token))
 		}),
 		tgbot.WithDefaultHandler(transport.handler),
 	}
@@ -318,33 +492,113 @@ func newBot(token string, transport *Transport, opts Options) (*tgbot.Bot, error
 	return tgbot.New(token, options...)
 }
 
-func redactToken(msg, token string) string {
-	if token == "" || !strings.Contains(msg, token) {
-		return msg
-	}
-	return strings.ReplaceAll(msg, token, "***")
-}
-
 // Client is a Telegram Bot API session bound to the shared engine.
 type Client struct {
-	bot  *tgbot.Bot
-	opts Options
+	bot       *tgbot.Bot
+	opts      Options
+	transport *Transport
+	queue     *SendQueue
+	pool      *workerPool
+	events    events.Emitter
+	metrics   *metrics.Registry
+	cancel    context.CancelFunc
+	runCtx    context.Context
 }
 
 // NewClient creates a Bot API client. The bot token is not logged.
 func NewClient(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Options) (*Client, error) {
-	bot, err := newBot(token, New(gate, engineBot), opts)
+	transport := NewWithOptions(gate, engineBot, opts)
+	bot, err := newBot(token, transport, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{bot: bot, opts: opts}, nil
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.Real()
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	c := &Client{
+		bot:       bot,
+		opts:      opts,
+		transport: transport,
+		events:    opts.Events,
+		metrics:   opts.Metrics,
+		cancel:    cancel,
+		runCtx:    runCtx,
+	}
+	if opts.Queue != nil {
+		limiter := NewLimiter(clk, opts.Metrics)
+		c.queue = NewSendQueue(*opts.Queue, limiter, opts.Recipients, func(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+			return transport.apply(ctx, bot, msgs)
+		}, opts.Metrics, clk)
+		transport.queue = c.queue
+	}
+	if opts.AsyncWebhook {
+		c.pool = newWorkerPool(runCtx, opts.WebhookQueueSize, opts.workers(), func(ctx context.Context, u *models.Update) {
+			transport.handler(ctx, bot, u)
+		})
+	}
+	return c, nil
 }
 
 // StartPolling starts Telegram long polling and returns when ctx is canceled.
-// Start waits for in-flight handlers (go-telegram/bot v1.30+).
+// Start waits for in-flight handlers (go-telegram/bot v1.30+). The send queue
+// is then drained with ShutdownTimeout (default 30s).
 func (c *Client) StartPolling(ctx context.Context) {
 	c.bot.Start(ctx)
+	timeout := c.opts.ShutdownTimeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	drain, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	_ = c.Shutdown(drain)
 }
+
+// Shutdown cancels webhook workers and drains the send queue.
+func (c *Client) Shutdown(ctx context.Context) error {
+	if c.cancel != nil {
+		c.cancel()
+	}
+	var first error
+	if c.pool != nil {
+		if err := c.pool.shutdown(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	if c.queue != nil {
+		if err := c.queue.Shutdown(ctx); err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+// EnqueueBroadcast submits outbound messages at broadcast priority.
+func (c *Client) EnqueueBroadcast(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+	if c.queue == nil {
+		return c.transport.apply(ctx, c.bot, msgs)
+	}
+	return c.queue.Submit(ctx, PriorityBroadcast, chatIDOf(msgs), ChatPrivate, msgs)
+}
+
+// SendOutgoing implements delivery.TelegramSender (interactive priority when queued).
+func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+	if c.queue == nil {
+		return c.transport.apply(ctx, c.bot, msgs)
+	}
+	kind := ChatPrivate
+	id := chatIDOf(msgs)
+	if c.opts.Recipients != nil {
+		if r, ok := c.opts.Recipients.Get(id); ok {
+			kind = r.Kind
+		}
+	}
+	return c.queue.Submit(ctx, PriorityInteractive, id, kind, msgs)
+}
+
+// Bot exposes the underlying go-telegram client for advanced callers.
+func (c *Client) Bot() *tgbot.Bot { return c.bot }
 
 // RunPolling starts Telegram long polling and returns when ctx is canceled.
 func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot) error {

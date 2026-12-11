@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,17 +18,16 @@ import (
 const maxWebhookBody = 1 << 20 // 1 MiB
 
 // HTTPHandler serves Telegram webhook updates without StartWebhook.
-// Each request runs the handler synchronously (WithNotAsyncHandlers), so the
-// HTTP server provides concurrency and graceful shutdown. Invalid secret tokens
-// receive 401; this avoids the library WebhookHandler 503 when no worker is
-// running.
+// The secret token is compared in constant time. When Options.AsyncWebhook is
+// set, the handler acks 200 immediately and processes on a bounded worker pool
+// (backpressure waits on the request context; 503 if the pool is shutting down).
 func (c *Client) HTTPHandler() http.Handler {
-	return webhookHTTPHandler(c.bot, c.opts.WebhookSecretToken)
+	return webhookHTTPHandler(c.bot, c.opts.WebhookSecretToken, c.pool)
 }
 
-func webhookHTTPHandler(bot *tgbot.Bot, secret string) http.Handler {
+func webhookHTTPHandler(bot *tgbot.Bot, secret string, pool *workerPool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if secret != "" && r.Header.Get("X-Telegram-Bot-Api-Secret-Token") != secret {
+		if !secretOK(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), secret) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -45,9 +45,40 @@ func webhookHTTPHandler(bot *tgbot.Bot, secret string) http.Handler {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		if pool != nil {
+			if err := pool.enqueue(r.Context(), update); err != nil {
+				http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		bot.ProcessUpdate(r.Context(), update)
 		w.WriteHeader(http.StatusOK)
 	})
+}
+
+func secretOK(got, want string) bool {
+	if want == "" {
+		return true
+	}
+	if len(got) != len(want) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
+}
+
+// Handler is an http.Handler that can drain workers on shutdown.
+type Handler struct {
+	http.Handler
+	client *Client
+}
+
+func (h *Handler) Shutdown(ctx context.Context) error {
+	if h == nil || h.client == nil {
+		return nil
+	}
+	return h.client.Shutdown(ctx)
 }
 
 // WebhookHandler creates a Telegram webhook handler backed by the shared engine.
@@ -61,7 +92,7 @@ func WebhookHandlerWithOptions(token string, gate *syncgate.Gate, engineBot *eng
 	if err != nil {
 		return nil, err
 	}
-	return client.HTTPHandler(), nil
+	return &Handler{Handler: client.HTTPHandler(), client: client}, nil
 }
 
 // SetWebhook registers the bot webhook with Telegram.
