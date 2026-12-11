@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (${{ matrix.go }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # go.mod version and the latest stable release.
+        go: [go.mod, stable]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: bot
+
+      # panel/ uses `replace github.com/fastygo/panel => ../@Panel`.
+      # fastygo/panel is public, so no token is needed. If it ever becomes
+      # private, add a PANEL_TOKEN secret (read access) and pass it here as
+      # `token: ${{ secrets.PANEL_TOKEN }}`.
+      - uses: actions/checkout@v7
+        with:
+          repository: fastygo/panel
+          path: '@Panel'
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ matrix.go == 'go.mod' && 'bot/go.mod' || '' }}
+          go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
+          cache-dependency-path: bot/go.sum
+
+      - name: Build
+        working-directory: bot
+        run: go build ./...
+
+      - name: Vet
+        working-directory: bot
+        run: go vet ./...
+
+      - name: Test
+        working-directory: bot
+        run: go test ./...
+
+      - name: Race
+        working-directory: bot
+        run: go test -race ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: bot
+      - uses: actions/checkout@v7
+        with:
+          repository: fastygo/panel
+          path: '@Panel'
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: bot/go.sum
+      - name: gofmt, vet, staticcheck
+        working-directory: bot
+        run: make lint

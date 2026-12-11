@@ -1,11 +1,32 @@
+# Build output
 bin/
 dist/
 *.exe
 *.test
-.DS_Store
+/pwa
+/minimal
+
+# Coverage and profiles
+coverage.out
+*.coverprofile
+*.prof
+
+# Local data and secrets
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Go workspaces (local replace setups)
+go.work
+go.work.sum
+
+# Editors and OS
 .idea/
 .vscode/
 *.swp
-.env
-go.work
-go.work.sum
+.DS_Store
+Thumbs.db
