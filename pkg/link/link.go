@@ -69,9 +69,6 @@ func NewMemoryStore() *MemoryStore {
 	}
 }
 
-// NewStore is an alias for NewMemoryStore.
-func NewStore() *MemoryStore { return NewMemoryStore() }
-
 func bindKey(provider, externalID string) string {
 	return identity.CanonicalProvider(provider) + "\x00" + externalID
 }

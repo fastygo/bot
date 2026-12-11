@@ -143,17 +143,13 @@ func runLocal(ctx context.Context, bot *engine.Bot) {
 	mux := http.NewServeMux()
 	mux.Handle("/chat/", &local.ChatAPI{Hub: hub, Token: token, AllowSignUp: true})
 	mux.Handle("/", http.FileServer(http.FS(staticFS)))
-	mux.HandleFunc("/bot", func(w http.ResponseWriter, r *http.Request) {
-		hub.ServeBotAPI(w, r)
-	})
-	// /bot<token>/method is not a child of /bot, so catch it here.
+	// Bot API paths (/bot<token>/<method>, /file/bot<token>/<path>) have the
+	// token inside the first segment, so route them before the mux.
+	botAPI := hub.BotAPI()
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/file/bot") {
-			hub.ServeFile(w, r)
-			return
-		}
-		if strings.HasPrefix(r.URL.Path, "/bot") && r.URL.Path != "/bot" && !strings.HasPrefix(r.URL.Path, "/bot/") {
-			hub.ServeBotAPI(w, r)
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/file/bot") || (strings.HasPrefix(p, "/bot") && !strings.HasPrefix(p, "/bot/")) {
+			botAPI.ServeHTTP(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)

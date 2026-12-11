@@ -9,7 +9,7 @@ import (
 )
 
 func TestLinkResolveAndMigrate(t *testing.T) {
-	s := NewStore()
+	s := NewMemoryStore()
 	id := identity.NewUserID()
 	ident := identity.Identity{UserID: id, ChatID: identity.MinLocalID, FirstName: "Ada"}
 	if err := s.PutIdentity(ident); err != nil {

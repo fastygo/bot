@@ -14,7 +14,7 @@ type SenderFunc func(ctx context.Context, methods []botapi.Method) error
 
 // DeliveryChannel delivers via the Telegram Bot API.
 type DeliveryChannel struct {
-	SendTo   func(ctx context.Context, methods []botapi.Method) error
+	SendTo   SenderFunc
 	Identity link.Store
 	Active   func(chatID int64) bool
 }
@@ -60,7 +60,7 @@ func (c *DeliveryChannel) chatID(userID string) (int64, bool) {
 }
 
 // ClientSend adapts Client.Send to DeliveryChannel.SendTo.
-func ClientSend(c *Client) func(ctx context.Context, methods []botapi.Method) error {
+func ClientSend(c *Client) SenderFunc {
 	if c == nil {
 		return nil
 	}

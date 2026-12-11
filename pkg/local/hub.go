@@ -121,7 +121,7 @@ func NewHub(opts ...Option) *Hub {
 		chats:     make(map[int64]*botapi.Chat),
 		users:     make(map[int64]*botapi.User),
 		alloc:     identity.NewAllocator(0),
-		links:     link.NewStore(),
+		links:     link.NewMemoryStore(),
 		now:       time.Now,
 		webhookDo: http.DefaultClient.Do,
 	}
@@ -131,7 +131,7 @@ func NewHub(opts ...Option) *Hub {
 		}
 	}
 	if h.links == nil {
-		h.links = link.NewStore()
+		h.links = link.NewMemoryStore()
 	}
 	if h.alloc == nil {
 		h.alloc = identity.NewAllocator(0)

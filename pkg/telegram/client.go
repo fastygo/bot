@@ -162,12 +162,6 @@ var (
 	_ core.Sender       = (*API)(nil)
 )
 
-// Channel is a core.Sender that delivers Methods over Bot API HTTP.
-type Channel struct{ *API }
-
-// NewChannel wraps c as a core.Sender.
-func NewChannel(c *API) *Channel { return &Channel{API: c} }
-
 // WebhookHandler parses Bot API Update JSON. When secret is non-empty, the
 // X-Telegram-Bot-Api-Secret-Token header must match (401 otherwise).
 func (c *API) WebhookHandler(handler core.UpdateHandler, secret string) http.Handler {
