@@ -1,11 +1,14 @@
 package local
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -221,4 +224,131 @@ func TestUnknownMethod404(t *testing.T) {
 	if resp.OK || resp.ErrorCode != 404 {
 		t.Fatalf("%+v", resp)
 	}
+}
+
+func TestMultipartUploadGetFileDownload(t *testing.T) {
+	h := newTestHub(t)
+	ident, err := h.RegisterUser("Ada", "", "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h.BotAPI())
+	t.Cleanup(srv.Close)
+
+	payload := []byte("hello-upload")
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	_ = w.WriteField("chat_id", strconv.FormatInt(ident.ChatID, 10))
+	_ = w.WriteField("caption", "cap")
+	part, err := w.CreateFormFile("photo", "hello.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/bot"+testToken+"/sendPhoto", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	var env botapi.Response
+	if err := json.Unmarshal(raw, &env); err != nil || !env.OK {
+		t.Fatalf("sendPhoto %s %v", raw, err)
+	}
+	var msg botapi.Message
+	if err := env.Decode(&msg); err != nil || len(msg.Photo) == 0 {
+		t.Fatalf("decode %v %+v", err, msg)
+	}
+	fileID := msg.Photo[0].FileID
+	if fileID == "" {
+		t.Fatal("empty file_id")
+	}
+
+	gf := h.Call(context.Background(), testToken, "getFile", mustJSON(botapi.GetFile{FileID: fileID}))
+	if !gf.OK {
+		t.Fatalf("getFile %+v", gf)
+	}
+	var file botapi.File
+	if err := gf.Decode(&file); err != nil || file.FilePath == "" {
+		t.Fatalf("file %+v %v", file, err)
+	}
+
+	dres, err := http.Get(srv.URL + "/file/bot" + testToken + "/" + file.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dres.Body.Close()
+	got, _ := io.ReadAll(dres.Body)
+	if dres.StatusCode != 200 || string(got) != "hello-upload" {
+		t.Fatalf("download %d %q", dres.StatusCode, got)
+	}
+
+	jsonPhoto := h.Call(context.Background(), testToken, "sendPhoto", mustJSON(botapi.SendPhoto{
+		ChatID: botapi.NewChatID(ident.ChatID),
+		Photo:  botapi.FileID(fileID),
+	}))
+	if !jsonPhoto.OK {
+		t.Fatalf("file_id send %+v", jsonPhoto)
+	}
+}
+
+func TestAttachUploadAndAudioVoiceAnimation(t *testing.T) {
+	h := newTestHub(t)
+	ident, _ := h.RegisterUser("Ada", "", "")
+	files := map[string]botapi.InputFile{
+		"clip": botapi.FileBytes("clip.mp3", []byte("AUDIO")),
+	}
+	params, _ := json.Marshal(map[string]any{
+		"chat_id": ident.ChatID,
+		"audio":   "attach://clip",
+	})
+	resp := h.CallWithFiles(context.Background(), testToken, "sendAudio", params, files)
+	if !resp.OK {
+		t.Fatalf("sendAudio %+v", resp)
+	}
+	var msg botapi.Message
+	if err := resp.Decode(&msg); err != nil || msg.Audio == nil || msg.Audio.FileID == "" {
+		t.Fatalf("%v %+v", err, msg)
+	}
+
+	voice := h.CallWithFiles(context.Background(), testToken, "sendVoice", mustJSON(map[string]any{"chat_id": ident.ChatID}), map[string]botapi.InputFile{
+		"voice": botapi.FileBytes("v.ogg", []byte("VOX")),
+	})
+	if !voice.OK {
+		t.Fatalf("sendVoice %+v", voice)
+	}
+	anim := h.CallWithFiles(context.Background(), testToken, "sendAnimation", mustJSON(map[string]any{"chat_id": ident.ChatID}), map[string]botapi.InputFile{
+		"animation": botapi.FileBytes("a.gif", []byte("GIF")),
+	})
+	if !anim.OK {
+		t.Fatalf("sendAnimation %+v", anim)
+	}
+
+	_, sender := h.Transport(testToken)
+	raw, err := sender.Do(context.Background(), &botapi.SendDocument{
+		ChatID:   botapi.NewChatID(ident.ChatID),
+		Document: botapi.FileBytes("n.txt", []byte("DOC")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc botapi.Message
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Document == nil || doc.Document.FileID == "" {
+		t.Fatalf("in-process upload %v %+v", err, doc)
+	}
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }

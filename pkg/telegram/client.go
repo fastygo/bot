@@ -20,7 +20,9 @@ const defaultAPI = "https://api.telegram.org"
 // API is an HTTP Bot API client. It implements core.UpdateSource and
 // core.Sender so the same bot can target api.telegram.org or pkg/local
 // by changing ServerURL. Do retries 429 retry_after and transient network
-// errors. Tokens in transport errors are redacted.
+// errors. When a Method holds bytes or an io.Reader, the body is multipart
+// (retry-safe: readers are buffered before the first attempt). Tokens in
+// transport errors are redacted.
 type API struct {
 	token       string
 	serverURL   string
@@ -79,6 +81,9 @@ func (c *API) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) 
 	if m == nil {
 		return nil, fmt.Errorf("telegram: nil method")
 	}
+	if err := botapi.BufferFiles(m); err != nil {
+		return nil, err
+	}
 	var result json.RawMessage
 	err := callAPI(ctx, func() error {
 		raw, err := c.doOnce(ctx, m)
@@ -89,7 +94,7 @@ func (c *API) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) 
 }
 
 func (c *API) doOnce(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
-	body, err := json.Marshal(m)
+	ct, body, err := botapi.EncodeMethod(m)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +102,7 @@ func (c *API) doOnce(ctx context.Context, m botapi.Method) (json.RawMessage, err
 	if err != nil {
 		return nil, redactError(err, c.token)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", ct)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, redactError(err, c.token)

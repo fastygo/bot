@@ -93,7 +93,7 @@ func ToMethods(msg Message, chatID int64) []botapi.Method {
 		}
 		return []botapi.Method{&botapi.SendPhoto{
 			ChatID:      id,
-			Photo:       msg.Photo.FileRef(),
+			Photo:       msg.Photo.InputFile(),
 			Caption:     caption,
 			ParseMode:   parse,
 			ReplyMarkup: msg.Markup,
@@ -106,7 +106,7 @@ func ToMethods(msg Message, chatID int64) []botapi.Method {
 		}
 		return []botapi.Method{&botapi.SendDocument{
 			ChatID:      id,
-			Document:    msg.Document.FileRef(),
+			Document:    msg.Document.InputFile(),
 			Caption:     caption,
 			ParseMode:   parse,
 			ReplyMarkup: msg.Markup,
@@ -119,7 +119,7 @@ func ToMethods(msg Message, chatID int64) []botapi.Method {
 		}
 		return []botapi.Method{&botapi.SendVideo{
 			ChatID:      id,
-			Video:       msg.Video.FileRef(),
+			Video:       msg.Video.InputFile(),
 			Caption:     caption,
 			ParseMode:   parse,
 			ReplyMarkup: msg.Markup,

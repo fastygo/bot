@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -107,9 +108,9 @@ func TestClientSendMediaFileIDAndURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = client.Send(context.Background(), []botapi.Method{
-		&botapi.SendPhoto{ChatID: botapi.NewChatID(1), Photo: "AgAC-photo", Caption: "c"},
-		&botapi.SendDocument{ChatID: botapi.NewChatID(1), Document: "https://example/a.pdf"},
-		&botapi.SendVideo{ChatID: botapi.NewChatID(1), Video: "https://example/v.mp4", Caption: "<i>v</i>"},
+		&botapi.SendPhoto{ChatID: botapi.NewChatID(1), Photo: botapi.FileID("AgAC-photo"), Caption: "c"},
+		&botapi.SendDocument{ChatID: botapi.NewChatID(1), Document: botapi.FileURL("https://example/a.pdf")},
+		&botapi.SendVideo{ChatID: botapi.NewChatID(1), Video: botapi.FileURL("https://example/v.mp4"), Caption: "<i>v</i>"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -316,8 +317,11 @@ type fakeAPI struct {
 }
 
 type fakeCall struct {
-	method string
-	body   map[string]any
+	method    string
+	body      map[string]any
+	files     map[string][]byte
+	filenames map[string]string
+	media     string
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -335,14 +339,48 @@ func (f *fakeAPI) url() string { return f.server.URL }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-	body, _ := io.ReadAll(r.Body)
+	ct := r.Header.Get("Content-Type")
+	media, _, _ := mime.ParseMediaType(ct)
 	parsed := map[string]any{}
-	if len(body) > 0 {
-		_ = json.Unmarshal(body, &parsed)
+	files := map[string][]byte{}
+	filenames := map[string]string{}
+	if media == "multipart/form-data" {
+		if err := r.ParseMultipartForm(32 << 20); err == nil && r.MultipartForm != nil {
+			for k, vs := range r.MultipartForm.Value {
+				if len(vs) == 0 {
+					continue
+				}
+				var decoded any
+				if json.Unmarshal([]byte(vs[0]), &decoded) == nil {
+					parsed[k] = decoded
+				} else {
+					parsed[k] = vs[0]
+				}
+			}
+			for k, fhs := range r.MultipartForm.File {
+				if len(fhs) == 0 {
+					continue
+				}
+				fh := fhs[0]
+				rc, err := fh.Open()
+				if err != nil {
+					continue
+				}
+				data, _ := io.ReadAll(rc)
+				_ = rc.Close()
+				files[k] = data
+				filenames[k] = fh.Filename
+			}
+		}
+	} else {
+		body, _ := io.ReadAll(r.Body)
+		if len(body) > 0 {
+			_ = json.Unmarshal(body, &parsed)
+		}
 	}
 
 	f.mu.Lock()
-	f.got = append(f.got, fakeCall{method: method, body: parsed})
+	f.got = append(f.got, fakeCall{method: method, body: parsed, files: files, filenames: filenames, media: media})
 	fail := f.failures[method]
 	if len(fail) > 0 {
 		status := fail[0]
@@ -411,6 +449,29 @@ func (f *fakeAPI) bodyOf(method string) map[string]any {
 		}
 	}
 	return nil
+}
+
+func (f *fakeAPI) last(method string) fakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i := len(f.got) - 1; i >= 0; i-- {
+		if f.got[i].method == method {
+			return f.got[i]
+		}
+	}
+	return fakeCall{}
+}
+
+func (f *fakeAPI) allOf(method string) []fakeCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []fakeCall
+	for _, c := range f.got {
+		if c.method == method {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func containsAll(got []string, want ...string) bool {
@@ -537,3 +598,67 @@ func TestRedactErrorStripsTokenFromURL(t *testing.T) {
 type urlError struct{ s string }
 
 func (e *urlError) Error() string { return e.s }
+
+func TestAPISendsMultipartOnUpload(t *testing.T) {
+	apiSrv := newFakeAPI(t)
+	client, err := NewAPI("123456:TESTTOKEN", WithServerURL(apiSrv.url()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("PNGDATA")
+	_, err = client.Do(context.Background(), &botapi.SendPhoto{
+		ChatID:  botapi.NewChatID(1),
+		Photo:   botapi.FileBytes("hi.png", payload),
+		Caption: "cap",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := apiSrv.last("sendPhoto")
+	if got.media != "multipart/form-data" {
+		t.Fatalf("content-type %q", got.media)
+	}
+	if string(got.files["photo"]) != "PNGDATA" || got.filenames["photo"] != "hi.png" {
+		t.Fatalf("file %+v names %+v", got.files, got.filenames)
+	}
+	if fmtChat := got.body["chat_id"]; fmtChat != float64(1) && fmtChat != "1" && fmtChat != json.Number("1") {
+		if s, _ := fmtChat.(string); s != "1" {
+			if n, ok := fmtChat.(float64); !ok || n != 1 {
+				t.Fatalf("chat_id %T %v", fmtChat, fmtChat)
+			}
+		}
+	}
+	if got.body["caption"] != "cap" {
+		t.Fatalf("caption %v", got.body["caption"])
+	}
+}
+
+func TestAPIRetriesUploadResendsBody(t *testing.T) {
+	prev := retryAfterUnit
+	retryAfterUnit = time.Millisecond
+	t.Cleanup(func() { retryAfterUnit = prev })
+
+	apiSrv := newFakeAPI(t)
+	apiSrv.failThenOK("sendDocument", 429, 1)
+	client, err := NewAPI("123456:TESTTOKEN", WithServerURL(apiSrv.url()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("PDFBYTES")
+	_, err = client.Do(context.Background(), &botapi.SendDocument{
+		ChatID:   botapi.NewChatID(1),
+		Document: botapi.FileReader("a.pdf", bytes.NewReader(payload)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := apiSrv.allOf("sendDocument")
+	if len(calls) != 2 {
+		t.Fatalf("retries %d", len(calls))
+	}
+	for i, c := range calls {
+		if c.media != "multipart/form-data" || string(c.files["document"]) != "PDFBYTES" {
+			t.Fatalf("call %d: media=%q files=%v", i, c.media, c.files)
+		}
+	}
+}

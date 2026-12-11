@@ -148,6 +148,10 @@ func runLocal(ctx context.Context, bot *engine.Bot) {
 	})
 	// /bot<token>/method is not a child of /bot, so catch it here.
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/file/bot") {
+			hub.ServeFile(w, r)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/bot") && r.URL.Path != "/bot" && !strings.HasPrefix(r.URL.Path, "/bot/") {
 			hub.ServeBotAPI(w, r)
 			return

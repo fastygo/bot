@@ -1,10 +1,12 @@
 // Package local is an in-process Telegram Bot API 10.5 hub for bots that
 // run without real Telegram (PWA web chat, embedded Go apps).
 //
-// Mount Hub.BotAPI as an http.Handler serving /bot<token>/<method> with the
-// same JSON envelope as api.telegram.org. Local tokens use the Telegram
-// shape "<digits>:<secret>" so existing client libraries work when pointed
-// at the hub with a custom server URL.
+// Mount Hub.BotAPI as an http.Handler serving /bot<token>/<method> and
+// GET /file/bot<token>/<file_path> with the same JSON envelope as
+// api.telegram.org. Local tokens use the Telegram shape "<digits>:<secret>"
+// so existing client libraries work when pointed at the hub with a custom
+// server URL. Multipart sendPhoto/sendDocument/… uploads are stored in
+// memory and returned as file_id.
 package local
 
 import (
@@ -79,6 +81,9 @@ type botInst struct {
 	handler      core.UpdateHandler
 	subs         map[int64]map[chan sseEvent]struct{}
 	callbacks    map[string]pendingCB
+	files        map[string]*storedFile
+	filesByPath  map[string]*storedFile
+	nextFile     int64
 }
 
 type sseEvent struct {
@@ -183,6 +188,8 @@ func (h *Hub) AddBot(info BotInfo) error {
 		messages:     make(map[int64]map[int64]*botapi.Message),
 		subs:         make(map[int64]map[chan sseEvent]struct{}),
 		callbacks:    make(map[string]pendingCB),
+		files:        make(map[string]*storedFile),
+		filesByPath:  make(map[string]*storedFile),
 	}
 	h.users[info.ID] = &u
 	return nil
@@ -386,6 +393,11 @@ func (h *Hub) subscribe(token string, chatID int64) (<-chan sseEvent, func(), er
 
 // Call executes a Bot API method for token and returns the envelope.
 func (h *Hub) Call(ctx context.Context, token string, method string, params json.RawMessage) botapi.Response {
+	return h.CallWithFiles(ctx, token, method, params, nil)
+}
+
+// CallWithFiles is Call with multipart file parts merged into InputFile fields.
+func (h *Hub) CallWithFiles(ctx context.Context, token string, method string, params json.RawMessage, files map[string]botapi.InputFile) botapi.Response {
 	if !ValidToken(token) {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
@@ -395,7 +407,10 @@ func (h *Hub) Call(ctx context.Context, token string, method string, params json
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
 	h.mu.Unlock()
+	return h.call(ctx, token, method, params, files)
+}
 
+func (h *Hub) call(ctx context.Context, token string, method string, params json.RawMessage, files map[string]botapi.InputFile) botapi.Response {
 	m, err := botapi.DecodeMethod(method, params)
 	if err != nil {
 		if strings.Contains(err.Error(), "unknown method") {
@@ -403,6 +418,7 @@ func (h *Hub) Call(ctx context.Context, token string, method string, params json
 		}
 		return botapi.ErrorResult(400, "Bad Request: "+err.Error())
 	}
+	botapi.ApplyUploads(m, files)
 	return h.dispatch(ctx, token, m)
 }
 
@@ -434,6 +450,14 @@ func (h *Hub) dispatch(ctx context.Context, token string, m botapi.Method) botap
 		return h.doSendMedia(token, "document", v.ChatID, v.Document, v.Caption, v.ReplyMarkup)
 	case *botapi.SendVideo:
 		return h.doSendMedia(token, "video", v.ChatID, v.Video, v.Caption, v.ReplyMarkup)
+	case *botapi.SendAudio:
+		return h.doSendMedia(token, "audio", v.ChatID, v.Audio, v.Caption, v.ReplyMarkup)
+	case *botapi.SendVoice:
+		return h.doSendMedia(token, "voice", v.ChatID, v.Voice, v.Caption, v.ReplyMarkup)
+	case *botapi.SendAnimation:
+		return h.doSendMedia(token, "animation", v.ChatID, v.Animation, v.Caption, v.ReplyMarkup)
+	case *botapi.GetFile:
+		return h.doGetFile(token, v)
 	case *botapi.SendChatAction:
 		return h.doSendChatAction(token, v)
 	case *botapi.DeleteMessage:
@@ -688,19 +712,23 @@ func (h *Hub) doAnswerCallbackQuery(token string, p *botapi.AnswerCallbackQuery)
 	return botapi.OKResult(true)
 }
 
-func (h *Hub) doSendMedia(token, kind string, chatID botapi.ChatID, file, caption string, markup botapi.ReplyMarkup) botapi.Response {
+func (h *Hub) doSendMedia(token, kind string, chatID botapi.ChatID, file botapi.InputFile, caption string, markup botapi.ReplyMarkup) botapi.Response {
 	id := chatID.Int64()
 	if id == 0 {
 		return botapi.ErrorResult(400, "Bad Request: chat not found")
-	}
-	if file == "" {
-		return botapi.ErrorResult(400, "Bad Request: file is empty")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, err := h.botLocked(token)
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
+	}
+	if err := file.Buffer(); err != nil {
+		return botapi.ErrorResult(400, "Bad Request: "+err.Error())
+	}
+	fileID, fileName, mimeType, size, ok := resolveInputFile(b, kindDir(kind), file)
+	if !ok {
+		return botapi.ErrorResult(400, "Bad Request: file is empty")
 	}
 	chat := h.ensureChatLocked(id)
 	from := b.user
@@ -714,16 +742,52 @@ func (h *Hub) doSendMedia(token, kind string, chatID botapi.ChatID, file, captio
 	}
 	switch kind {
 	case "photo":
-		msg.Photo = []botapi.PhotoSize{{FileID: file, Width: 1, Height: 1}}
+		msg.Photo = []botapi.PhotoSize{{FileID: fileID, FileUniqueID: fileID, Width: 1, Height: 1, FileSize: size}}
 	case "document":
-		msg.Document = &botapi.Document{FileID: file}
+		msg.Document = &botapi.Document{FileID: fileID, FileUniqueID: fileID, FileName: fileName, MimeType: mimeType, FileSize: size}
 	case "video":
-		msg.Video = &botapi.Video{FileID: file}
+		msg.Video = &botapi.Video{FileID: fileID, FileUniqueID: fileID, FileName: fileName, MimeType: mimeType, FileSize: size}
+	case "audio":
+		msg.Audio = &botapi.Audio{FileID: fileID, FileUniqueID: fileID, FileName: fileName, MimeType: mimeType, FileSize: size}
+	case "voice":
+		msg.Voice = &botapi.Voice{FileID: fileID, FileUniqueID: fileID, MimeType: mimeType, FileSize: size}
+	case "animation":
+		msg.Animation = &botapi.Animation{FileID: fileID, FileUniqueID: fileID, FileName: fileName, MimeType: mimeType, FileSize: size}
 	}
 	h.storeMessage(b, msg)
 	raw, _ := json.Marshal(msg)
 	h.emitSSE(b, id, sseEvent{Event: "message", Data: raw})
 	return botapi.OKResult(msg)
+}
+
+func kindDir(kind string) string {
+	switch kind {
+	case "photo":
+		return "photos"
+	case "video", "animation":
+		return "videos"
+	case "audio", "voice":
+		return "music"
+	default:
+		return "documents"
+	}
+}
+
+func (h *Hub) doGetFile(token string, p *botapi.GetFile) botapi.Response {
+	if p == nil || p.FileID == "" {
+		return botapi.ErrorResult(400, "Bad Request: file_id is empty")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := h.botLocked(token)
+	if err != nil {
+		return botapi.ErrorResult(401, "Unauthorized")
+	}
+	sf := b.files[p.FileID]
+	if sf == nil {
+		return botapi.ErrorResult(400, "Bad Request: file not found")
+	}
+	return botapi.OKResult(sf.Meta)
 }
 
 func (h *Hub) doSendChatAction(token string, p *botapi.SendChatAction) botapi.Response {

@@ -1,13 +1,19 @@
 package local_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	"github.com/fastygo/bot/pkg/botapi"
 	"github.com/fastygo/bot/pkg/identity"
 	"github.com/fastygo/bot/pkg/local"
+	"github.com/fastygo/bot/pkg/telegram"
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
@@ -82,5 +88,75 @@ func TestGoTelegramBotTalksToLocalHub(t *testing.T) {
 	}
 	if !identity.IsLocalID(ident.ChatID) {
 		t.Fatalf("local chat id %d", ident.ChatID)
+	}
+}
+
+func TestGoTelegramBotUploadsToLocalHub(t *testing.T) {
+	const token = "123456:AA-local-gotg-secret"
+	hub := local.NewHub(local.WithBot(local.BotInfo{
+		Token:     token,
+		Username:  "gotgbot",
+		FirstName: "GoTgBot",
+	}))
+	ident, err := hub.RegisterUser("Ada", "", "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(hub.BotAPI())
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	b, err := tgbot.New(token, tgbot.WithServerURL(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := b.SendPhoto(ctx, &tgbot.SendPhotoParams{
+		ChatID: ident.ChatID,
+		Photo: &models.InputFileUpload{
+			Filename: "hi.png",
+			Data:     bytes.NewReader([]byte("PNGDATA")),
+		},
+		Caption: "from gotg",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg.Caption != "from gotg" || len(msg.Photo) == 0 || msg.Photo[0].FileID == "" {
+		t.Fatalf("sendPhoto %+v", msg)
+	}
+
+	file, err := b.GetFile(ctx, &tgbot.GetFileParams{FileID: msg.Photo[0].FileID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file.FilePath == "" {
+		t.Fatalf("getFile %+v", file)
+	}
+	dres, err := http.Get(srv.URL + "/file/bot" + token + "/" + file.FilePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dres.Body.Close()
+	got, _ := io.ReadAll(dres.Body)
+	if dres.StatusCode != 200 || string(got) != "PNGDATA" {
+		t.Fatalf("download %d %q", dres.StatusCode, got)
+	}
+
+	api, err := telegram.NewAPI(token, telegram.WithServerURL(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := api.Do(ctx, &botapi.SendDocument{
+		ChatID:   botapi.NewChatID(ident.ChatID),
+		Document: botapi.FileBytes("note.txt", []byte("NOTE")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc botapi.Message
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Document == nil || doc.Document.FileID == "" {
+		t.Fatalf("telegram.API upload %v %+v", err, doc)
 	}
 }

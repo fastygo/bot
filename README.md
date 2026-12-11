@@ -6,7 +6,7 @@ Telegram is a transport swap: `core.UpdateSource` + `core.Sender`.
 
 | Transport | Package | Role |
 | --- | --- | --- |
-| Local / PWA | [`pkg/local`](pkg/local) | In-process Bot API hub, `/bot<token>/<method>`, authenticated web chat + SSE |
+| Local / PWA | [`pkg/local`](pkg/local) | In-process Bot API hub, `/bot<token>/<method>`, `/file/bot<token>/<file_path>`, authenticated web chat + SSE |
 | Telegram | [`pkg/telegram`](pkg/telegram) | `API` HTTP client (`Do`/`Updates`) + `Client` session (runtime + reliability) |
 | BuildY | adapter name only | Embedder owns the shell |
 
@@ -150,11 +150,18 @@ go client.WatchWebhook(ctx, 30*time.Second)
 ```
 
 Rate limits follow the [Telegram Bot FAQ](https://core.telegram.org/bots/faq)
-approximately: 1 msg/s per chat and 30 msg/s globally (`telegram.NewPolicy`).
+approximately: 1 msg/s per chat, 30 msg/s globally, and 20 msg/min per
+group/supergroup (negative chat ids) via `telegram.NewPolicy`.
 Engine replies use `reliability.PriorityOf`; `EnqueueBroadcast` uses
 `PriorityLow`. `429 retry_after` and transient network errors are retried in
-`API.Do`. `my_chat_member` / `403 Forbidden` mark a chat inactive on
-`Pipeline.Inactive`.
+`API.Do` (multipart bodies are buffered so a retry resends the full upload).
+`my_chat_member` / `403 Forbidden` mark a chat inactive on `Pipeline.Inactive`.
+
+Raw file uploads use `botapi.InputFile` (`FileID`, `FileURL`, `FileBytes`,
+`FileReader`) on `sendPhoto` / `sendDocument` / `sendVideo` / `sendAudio` /
+`sendVoice` / `sendAnimation`. `telegram.API` sends `multipart/form-data` when
+any field holds bytes. `pkg/local` stores uploads in memory, returns a
+`file_id`, and serves `getFile` plus `GET /file/bot<token>/<file_path>`.
 
 ### Mini Apps and account linking
 
@@ -232,7 +239,7 @@ Stores are interfaces (`reliability.InactiveStore`, `link.Store`,
 ```bash
 go test ./...
 go test -race ./pkg/botapi ./pkg/core ./pkg/engine ./pkg/adapter ./pkg/syncgate \
-  ./pkg/reliability ./pkg/identity ./pkg/link ./pkg/local ./pkg/telegram ./pkg/runtime \
+  ./pkg/reliability ./pkg/clock ./pkg/identity ./pkg/link ./pkg/local ./pkg/telegram ./pkg/runtime \
   ./pkg/webapp ./pkg/delivery ./pkg/events ./pkg/sendapi ./pkg/metrics ./pkg/httpsvc
 ```
 

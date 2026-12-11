@@ -242,7 +242,7 @@ type InlineQueryResultsButton struct {
 // SendPhoto https://core.telegram.org/bots/api#sendphoto
 type SendPhoto struct {
 	ChatID              ChatID           `json:"chat_id"`
-	Photo               string           `json:"photo"`
+	Photo               InputFile        `json:"photo"`
 	Caption             string           `json:"caption,omitempty"`
 	ParseMode           string           `json:"parse_mode,omitempty"`
 	CaptionEntities     []MessageEntity  `json:"caption_entities,omitempty"`
@@ -257,7 +257,7 @@ func (*SendPhoto) MethodName() string { return "sendPhoto" }
 func (s *SendPhoto) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
-		Photo               string           `json:"photo"`
+		Photo               InputFile        `json:"photo"`
 		Caption             string           `json:"caption"`
 		ParseMode           string           `json:"parse_mode"`
 		CaptionEntities     []MessageEntity  `json:"caption_entities"`
@@ -285,7 +285,7 @@ func (s *SendPhoto) UnmarshalJSON(data []byte) error {
 // SendDocument https://core.telegram.org/bots/api#senddocument
 type SendDocument struct {
 	ChatID              ChatID           `json:"chat_id"`
-	Document            string           `json:"document"`
+	Document            InputFile        `json:"document"`
 	Caption             string           `json:"caption,omitempty"`
 	ParseMode           string           `json:"parse_mode,omitempty"`
 	CaptionEntities     []MessageEntity  `json:"caption_entities,omitempty"`
@@ -300,7 +300,7 @@ func (*SendDocument) MethodName() string { return "sendDocument" }
 func (s *SendDocument) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
-		Document            string           `json:"document"`
+		Document            InputFile        `json:"document"`
 		Caption             string           `json:"caption"`
 		ParseMode           string           `json:"parse_mode"`
 		CaptionEntities     []MessageEntity  `json:"caption_entities"`
@@ -328,7 +328,7 @@ func (s *SendDocument) UnmarshalJSON(data []byte) error {
 // SendVideo https://core.telegram.org/bots/api#sendvideo
 type SendVideo struct {
 	ChatID              ChatID           `json:"chat_id"`
-	Video               string           `json:"video"`
+	Video               InputFile        `json:"video"`
 	Duration            int              `json:"duration,omitempty"`
 	Width               int              `json:"width,omitempty"`
 	Height              int              `json:"height,omitempty"`
@@ -346,7 +346,7 @@ func (*SendVideo) MethodName() string { return "sendVideo" }
 func (s *SendVideo) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
-		Video               string           `json:"video"`
+		Video               InputFile        `json:"video"`
 		Duration            int              `json:"duration"`
 		Width               int              `json:"width"`
 		Height              int              `json:"height"`
@@ -376,6 +376,163 @@ func (s *SendVideo) UnmarshalJSON(data []byte) error {
 	s.ReplyMarkup = m
 	return err
 }
+
+// SendAudio https://core.telegram.org/bots/api#sendaudio
+type SendAudio struct {
+	ChatID              ChatID           `json:"chat_id"`
+	Audio               InputFile        `json:"audio"`
+	Caption             string           `json:"caption,omitempty"`
+	ParseMode           string           `json:"parse_mode,omitempty"`
+	CaptionEntities     []MessageEntity  `json:"caption_entities,omitempty"`
+	Duration            int              `json:"duration,omitempty"`
+	Performer           string           `json:"performer,omitempty"`
+	Title               string           `json:"title,omitempty"`
+	DisableNotification bool             `json:"disable_notification,omitempty"`
+	ProtectContent      bool             `json:"protect_content,omitempty"`
+	ReplyParameters     *ReplyParameters `json:"reply_parameters,omitempty"`
+	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
+}
+
+func (*SendAudio) MethodName() string { return "sendAudio" }
+
+func (s *SendAudio) UnmarshalJSON(data []byte) error {
+	aux := struct {
+		ChatID              ChatID           `json:"chat_id"`
+		Audio               InputFile        `json:"audio"`
+		Caption             string           `json:"caption"`
+		ParseMode           string           `json:"parse_mode"`
+		CaptionEntities     []MessageEntity  `json:"caption_entities"`
+		Duration            int              `json:"duration"`
+		Performer           string           `json:"performer"`
+		Title               string           `json:"title"`
+		DisableNotification bool             `json:"disable_notification"`
+		ProtectContent      bool             `json:"protect_content"`
+		ReplyParameters     *ReplyParameters `json:"reply_parameters"`
+		ReplyMarkup         json.RawMessage  `json:"reply_markup"`
+	}{}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	s.ChatID = aux.ChatID
+	s.Audio = aux.Audio
+	s.Caption = aux.Caption
+	s.ParseMode = aux.ParseMode
+	s.CaptionEntities = aux.CaptionEntities
+	s.Duration = aux.Duration
+	s.Performer = aux.Performer
+	s.Title = aux.Title
+	s.DisableNotification = aux.DisableNotification
+	s.ProtectContent = aux.ProtectContent
+	s.ReplyParameters = aux.ReplyParameters
+	m, err := unmarshalMarkupField(aux.ReplyMarkup)
+	s.ReplyMarkup = m
+	return err
+}
+
+// SendVoice https://core.telegram.org/bots/api#sendvoice
+type SendVoice struct {
+	ChatID              ChatID           `json:"chat_id"`
+	Voice               InputFile        `json:"voice"`
+	Caption             string           `json:"caption,omitempty"`
+	ParseMode           string           `json:"parse_mode,omitempty"`
+	CaptionEntities     []MessageEntity  `json:"caption_entities,omitempty"`
+	Duration            int              `json:"duration,omitempty"`
+	DisableNotification bool             `json:"disable_notification,omitempty"`
+	ProtectContent      bool             `json:"protect_content,omitempty"`
+	ReplyParameters     *ReplyParameters `json:"reply_parameters,omitempty"`
+	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
+}
+
+func (*SendVoice) MethodName() string { return "sendVoice" }
+
+func (s *SendVoice) UnmarshalJSON(data []byte) error {
+	aux := struct {
+		ChatID              ChatID           `json:"chat_id"`
+		Voice               InputFile        `json:"voice"`
+		Caption             string           `json:"caption"`
+		ParseMode           string           `json:"parse_mode"`
+		CaptionEntities     []MessageEntity  `json:"caption_entities"`
+		Duration            int              `json:"duration"`
+		DisableNotification bool             `json:"disable_notification"`
+		ProtectContent      bool             `json:"protect_content"`
+		ReplyParameters     *ReplyParameters `json:"reply_parameters"`
+		ReplyMarkup         json.RawMessage  `json:"reply_markup"`
+	}{}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	s.ChatID = aux.ChatID
+	s.Voice = aux.Voice
+	s.Caption = aux.Caption
+	s.ParseMode = aux.ParseMode
+	s.CaptionEntities = aux.CaptionEntities
+	s.Duration = aux.Duration
+	s.DisableNotification = aux.DisableNotification
+	s.ProtectContent = aux.ProtectContent
+	s.ReplyParameters = aux.ReplyParameters
+	m, err := unmarshalMarkupField(aux.ReplyMarkup)
+	s.ReplyMarkup = m
+	return err
+}
+
+// SendAnimation https://core.telegram.org/bots/api#sendanimation
+type SendAnimation struct {
+	ChatID              ChatID           `json:"chat_id"`
+	Animation           InputFile        `json:"animation"`
+	Duration            int              `json:"duration,omitempty"`
+	Width               int              `json:"width,omitempty"`
+	Height              int              `json:"height,omitempty"`
+	Caption             string           `json:"caption,omitempty"`
+	ParseMode           string           `json:"parse_mode,omitempty"`
+	CaptionEntities     []MessageEntity  `json:"caption_entities,omitempty"`
+	DisableNotification bool             `json:"disable_notification,omitempty"`
+	ProtectContent      bool             `json:"protect_content,omitempty"`
+	ReplyParameters     *ReplyParameters `json:"reply_parameters,omitempty"`
+	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
+}
+
+func (*SendAnimation) MethodName() string { return "sendAnimation" }
+
+func (s *SendAnimation) UnmarshalJSON(data []byte) error {
+	aux := struct {
+		ChatID              ChatID           `json:"chat_id"`
+		Animation           InputFile        `json:"animation"`
+		Duration            int              `json:"duration"`
+		Width               int              `json:"width"`
+		Height              int              `json:"height"`
+		Caption             string           `json:"caption"`
+		ParseMode           string           `json:"parse_mode"`
+		CaptionEntities     []MessageEntity  `json:"caption_entities"`
+		DisableNotification bool             `json:"disable_notification"`
+		ProtectContent      bool             `json:"protect_content"`
+		ReplyParameters     *ReplyParameters `json:"reply_parameters"`
+		ReplyMarkup         json.RawMessage  `json:"reply_markup"`
+	}{}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	s.ChatID = aux.ChatID
+	s.Animation = aux.Animation
+	s.Duration = aux.Duration
+	s.Width = aux.Width
+	s.Height = aux.Height
+	s.Caption = aux.Caption
+	s.ParseMode = aux.ParseMode
+	s.CaptionEntities = aux.CaptionEntities
+	s.DisableNotification = aux.DisableNotification
+	s.ProtectContent = aux.ProtectContent
+	s.ReplyParameters = aux.ReplyParameters
+	m, err := unmarshalMarkupField(aux.ReplyMarkup)
+	s.ReplyMarkup = m
+	return err
+}
+
+// GetFile https://core.telegram.org/bots/api#getfile
+type GetFile struct {
+	FileID string `json:"file_id"`
+}
+
+func (*GetFile) MethodName() string { return "getFile" }
 
 // SendChatAction https://core.telegram.org/bots/api#sendchataction
 type SendChatAction struct {
@@ -458,6 +615,14 @@ func DecodeMethod(methodName string, params json.RawMessage) (Method, error) {
 		m = &SendDocument{}
 	case "sendVideo":
 		m = &SendVideo{}
+	case "sendAudio":
+		m = &SendAudio{}
+	case "sendVoice":
+		m = &SendVoice{}
+	case "sendAnimation":
+		m = &SendAnimation{}
+	case "getFile":
+		m = &GetFile{}
 	case "sendChatAction":
 		m = &SendChatAction{}
 	case "deleteMessage":
@@ -489,6 +654,12 @@ func MethodChatID(m Method) int64 {
 	case *SendDocument:
 		return v.ChatID.Int64()
 	case *SendVideo:
+		return v.ChatID.Int64()
+	case *SendAudio:
+		return v.ChatID.Int64()
+	case *SendVoice:
+		return v.ChatID.Int64()
+	case *SendAnimation:
 		return v.ChatID.Int64()
 	case *SendChatAction:
 		return v.ChatID.Int64()

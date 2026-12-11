@@ -25,7 +25,7 @@ func PriorityOf(m botapi.Method) Priority {
 	switch m.MethodName() {
 	case "answerCallbackQuery", "answerInlineQuery", "editMessageText", "editMessageReplyMarkup", "sendChatAction":
 		return PriorityHigh
-	case "setMyCommands", "setWebhook", "deleteWebhook", "getWebhookInfo", "getMe", "getUpdates", "setChatMenuButton":
+	case "setMyCommands", "setWebhook", "deleteWebhook", "getWebhookInfo", "getMe", "getUpdates", "setChatMenuButton", "getFile":
 		return PriorityLow
 	default:
 		return PriorityNormal

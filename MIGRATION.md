@@ -44,11 +44,24 @@ _ = client.Send(ctx, out)
 - `c.Reply`, `c.AnswerCallback`, `c.EditMessage`, `c.SendChatAction`, `c.Do(m)`
 
 `telegram.Client.Send` / `EnqueueBroadcast` and `delivery.ToMethods` take
-`[]botapi.Method`. `telegram.API` / `Client.Do` POST Method JSON.
+`[]botapi.Method`. `telegram.API` / `Client.Do` POST Method JSON, or
+multipart/form-data when a field is a raw upload.
 
 Media envelopes `botapi.OutgoingPhoto` / `OutgoingDocument` / `OutgoingVideo`
-remain for `delivery.Message` (file_id or HTTP URL via `FileRef()`). Raw byte
-uploads are not represented on Method JSON.
+remain for `delivery.Message`. Use `InputFile()` (file_id, HTTP URL, or `Data`
+bytes). `sendPhoto.photo` (and document/video/audio/voice/animation) is
+`botapi.InputFile`, not `string`:
+
+```go
+&botapi.SendPhoto{ChatID: botapi.NewChatID(1), Photo: botapi.FileID("AgAC-…")}
+&botapi.SendDocument{ChatID: id, Document: botapi.FileURL("https://example/a.pdf")}
+&botapi.SendVideo{ChatID: id, Video: botapi.FileBytes("clip.mp4", data)}
+```
+
+`telegram.API` buffers `io.Reader` uploads before the first attempt so a 429
+retry resends the same body. `pkg/local` accepts the same multipart
+(`attach://name` or a file part named `photo` / `document` / …), stores bytes
+in memory, and implements `getFile` + `GET /file/bot<token>/<file_path>`.
 
 ## Reply markup types
 
@@ -101,7 +114,8 @@ active := !client.Pipeline().Inactive.IsInactive(chatID)
 ```
 
 `Options.Pipeline` defaults to `reliability.NewPipeline(telegram.NewPolicy())`
-(update_id dedup, 403 / my_chat_member inactive store, ~30/s global + 1/s per chat).
+(update_id dedup, 403 / my_chat_member inactive store, ~30/s global, 1/s per
+chat, 20/min per group/supergroup for negative chat ids).
 
 `link.DeepLink` / `link.OnStart` moved to `telegram.DeepLink` /
 `telegram.OnStartLink`. `delivery.TelegramChannel` is `telegram.DeliveryChannel`.

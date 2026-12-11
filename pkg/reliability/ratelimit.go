@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/fastygo/bot/pkg/clock"
 )
 
 // Policy decides how long a sender must wait before sending to key.
@@ -28,6 +30,7 @@ func (l *Limiter) Wait(ctx context.Context, key string) error {
 type TokenBucket struct {
 	Rate  float64 // tokens per second
 	Burst float64 // max tokens
+	Clock clock.Clock
 	mu    sync.Mutex
 	keys  map[string]*bucket
 }
@@ -47,6 +50,37 @@ func NewTokenBucket(rate, burst float64) *TokenBucket {
 	return &TokenBucket{Rate: rate, Burst: burst, keys: make(map[string]*bucket)}
 }
 
+func (p *TokenBucket) WithClock(clk clock.Clock) *TokenBucket {
+	if p != nil {
+		p.Clock = clk
+	}
+	return p
+}
+
+func (p *TokenBucket) now() time.Time {
+	if p != nil && p.Clock != nil {
+		return p.Clock.Now()
+	}
+	return time.Now()
+}
+
+func (p *TokenBucket) sleep(ctx context.Context, d time.Duration) error {
+	if p != nil && p.Clock != nil {
+		return p.Clock.Sleep(ctx, d)
+	}
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 func (p *TokenBucket) Wait(ctx context.Context, key string) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -56,12 +90,8 @@ func (p *TokenBucket) Wait(ctx context.Context, key string) error {
 		if wait <= 0 {
 			return nil
 		}
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
+		if err := p.sleep(ctx, wait); err != nil {
+			return err
 		}
 	}
 }
@@ -69,7 +99,7 @@ func (p *TokenBucket) Wait(ctx context.Context, key string) error {
 func (p *TokenBucket) take(key string) time.Duration {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := time.Now()
+	now := p.now()
 	b := p.keys[key]
 	if b == nil {
 		b = &bucket{tokens: p.Burst, last: now}
@@ -87,6 +117,93 @@ func (p *TokenBucket) take(key string) time.Duration {
 	}
 	need := 1 - b.tokens
 	return time.Duration(need / p.Rate * float64(time.Second))
+}
+
+// SlidingWindow allows N events per key in any Window (Telegram group 20/min).
+type SlidingWindow struct {
+	N      int
+	Window time.Duration
+	Clock  clock.Clock
+	mu     sync.Mutex
+	keys   map[string][]time.Time
+}
+
+func NewSlidingWindow(n int, window time.Duration) *SlidingWindow {
+	if n <= 0 {
+		n = 1
+	}
+	if window <= 0 {
+		window = time.Minute
+	}
+	return &SlidingWindow{N: n, Window: window, keys: make(map[string][]time.Time)}
+}
+
+func (w *SlidingWindow) WithClock(clk clock.Clock) *SlidingWindow {
+	if w != nil {
+		w.Clock = clk
+	}
+	return w
+}
+
+func (w *SlidingWindow) now() time.Time {
+	if w != nil && w.Clock != nil {
+		return w.Clock.Now()
+	}
+	return time.Now()
+}
+
+func (w *SlidingWindow) sleep(ctx context.Context, d time.Duration) error {
+	if w != nil && w.Clock != nil {
+		return w.Clock.Sleep(ctx, d)
+	}
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func (w *SlidingWindow) Wait(ctx context.Context, key string) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		wait := w.reserve(key)
+		if wait <= 0 {
+			return nil
+		}
+		if err := w.sleep(ctx, wait); err != nil {
+			return err
+		}
+	}
+}
+
+func (w *SlidingWindow) reserve(key string) time.Duration {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.now()
+	cut := now.Add(-w.Window)
+	times := w.keys[key]
+	n := 0
+	for _, t := range times {
+		if t.After(cut) {
+			times[n] = t
+			n++
+		}
+	}
+	times = times[:n]
+	if len(times) < w.N {
+		w.keys[key] = append(times, now)
+		return 0
+	}
+	w.keys[key] = times
+	return times[0].Add(w.Window).Sub(now)
 }
 
 // MultiPolicy waits on every inner policy in order (e.g. global then per-chat).

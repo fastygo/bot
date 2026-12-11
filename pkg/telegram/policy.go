@@ -4,21 +4,61 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/clock"
 	"github.com/fastygo/bot/pkg/core"
 	"github.com/fastygo/bot/pkg/reliability"
 )
 
+// Policy is Telegram Bot FAQ send limits: ~30/s globally, 1/s per chat,
+// and 20/minute per group/supergroup (negative chat ids).
+type Policy struct {
+	global *reliability.TokenBucket
+	chat   *reliability.TokenBucket
+	group  *reliability.SlidingWindow
+}
+
 // NewPolicy returns Telegram Bot API rate limits:
-// approximately 30 messages/second globally and 1 message/second per chat.
-// Group 20/minute is not applied unless the caller uses a chat-type-aware
-// wrapper; 1/s per chat is the conservative portable default.
+// approximately 30 messages/second globally, 1 message/second per chat,
+// and 20 messages/minute per group or supergroup (negative chat ids).
 func NewPolicy() reliability.Policy {
-	return reliability.GlobalThenKey{
-		Global: reliability.NewTokenBucket(30, 30),
-		PerKey: reliability.NewTokenBucket(1, 1),
+	return NewPolicyWithClock(nil)
+}
+
+// NewPolicyWithClock is NewPolicy using clk (nil = wall clock). Tests pass
+// clock.Fake so waits can be Advanced instead of sleeping.
+func NewPolicyWithClock(clk clock.Clock) reliability.Policy {
+	return &Policy{
+		global: reliability.NewTokenBucket(30, 30).WithClock(clk),
+		chat:   reliability.NewTokenBucket(1, 1).WithClock(clk),
+		group:  reliability.NewSlidingWindow(20, time.Minute).WithClock(clk),
 	}
+}
+
+func (p *Policy) Wait(ctx context.Context, key string) error {
+	if p == nil {
+		return nil
+	}
+	if err := p.global.Wait(ctx, "_"); err != nil {
+		return err
+	}
+	if err := p.chat.Wait(ctx, key); err != nil {
+		return err
+	}
+	if isGroupKey(key) {
+		return p.group.Wait(ctx, key)
+	}
+	return nil
+}
+
+func isGroupKey(key string) bool {
+	s := strings.TrimPrefix(key, "chat:")
+	id, err := strconv.ParseInt(s, 10, 64)
+	return err == nil && id < 0
 }
 
 // MapAPIError marks a chat inactive on Telegram 403 Forbidden.

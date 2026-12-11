@@ -1,7 +1,7 @@
 package botapi
 
-// OutgoingPhoto identifies a photo for delivery.Message. Method JSON uses
-// file_id or an HTTP URL (FileRef). Raw byte uploads are not part of Method.
+// OutgoingPhoto identifies a photo for delivery.Message. Use InputFile() for
+// sendPhoto (file_id, URL, or raw bytes).
 type OutgoingPhoto struct {
 	FileID   string `json:"file_id,omitempty"`
 	URL      string `json:"url,omitempty"`
@@ -19,6 +19,24 @@ func (p *OutgoingPhoto) FileRef() string {
 		return p.FileID
 	}
 	return p.URL
+}
+
+// InputFile is the sendPhoto photo field (file_id, URL, or raw upload).
+func (p *OutgoingPhoto) InputFile() InputFile {
+	if p == nil {
+		return InputFile{}
+	}
+	if len(p.Data) > 0 {
+		name := p.Filename
+		if name == "" {
+			name = "photo.jpg"
+		}
+		return FileBytes(name, p.Data)
+	}
+	if p.FileID != "" {
+		return FileID(p.FileID)
+	}
+	return FileURL(p.URL)
 }
 
 // OutgoingDocument identifies a document for delivery.Message.
@@ -40,6 +58,23 @@ func (d *OutgoingDocument) FileRef() string {
 	return d.URL
 }
 
+func (d *OutgoingDocument) InputFile() InputFile {
+	if d == nil {
+		return InputFile{}
+	}
+	if len(d.Data) > 0 {
+		name := d.Filename
+		if name == "" {
+			name = "file"
+		}
+		return FileBytes(name, d.Data)
+	}
+	if d.FileID != "" {
+		return FileID(d.FileID)
+	}
+	return FileURL(d.URL)
+}
+
 // OutgoingVideo identifies a video for delivery.Message.
 type OutgoingVideo struct {
 	FileID   string `json:"file_id,omitempty"`
@@ -57,4 +92,21 @@ func (v *OutgoingVideo) FileRef() string {
 		return v.FileID
 	}
 	return v.URL
+}
+
+func (v *OutgoingVideo) InputFile() InputFile {
+	if v == nil {
+		return InputFile{}
+	}
+	if len(v.Data) > 0 {
+		name := v.Filename
+		if name == "" {
+			name = "video.mp4"
+		}
+		return FileBytes(name, v.Data)
+	}
+	if v.FileID != "" {
+		return FileID(v.FileID)
+	}
+	return FileURL(v.URL)
 }

@@ -172,11 +172,11 @@ func (c *Context) SendChatAction(action string) {
 	})
 }
 
-// SendPhoto queues sendPhoto. FileID or URL should be set on photo.
+// SendPhoto queues sendPhoto (file_id, URL, or raw bytes on photo).
 func (c *Context) SendPhoto(photo botapi.OutgoingPhoto, markup botapi.ReplyMarkup) {
 	c.out = append(c.out, &botapi.SendPhoto{
 		ChatID:      botapi.NewChatID(c.ChatID),
-		Photo:       photo.FileRef(),
+		Photo:       photo.InputFile(),
 		Caption:     photo.Caption,
 		ReplyMarkup: markup,
 	})

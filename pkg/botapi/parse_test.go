@@ -34,6 +34,13 @@ func TestMediaFileRefAndWebAppHelpers(t *testing.T) {
 	if video.FileRef() != "" {
 		t.Fatalf("raw bytes are not a Method file ref: %q", video.FileRef())
 	}
+	in := video.InputFile()
+	if !in.IsUpload() || in.Name != "a.mp4" || string(in.Data) != "vid" {
+		t.Fatalf("InputFile from bytes: %+v", in)
+	}
+	if photo.InputFile().Ref != "file" {
+		t.Fatalf("photo InputFile %+v", photo.InputFile())
+	}
 	btn := WebAppInlineButton("Open", "https://example/app")
 	if btn.WebApp == nil || btn.WebApp.URL != "https://example/app" {
 		t.Fatalf("WebAppInlineButton: %+v", btn)

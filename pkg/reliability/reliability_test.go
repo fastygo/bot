@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/clock"
 	"github.com/fastygo/bot/pkg/core"
 )
 
@@ -59,6 +60,34 @@ func TestSendQueuePriority(t *testing.T) {
 	}
 	if c.MethodName() != "setMyCommands" {
 		t.Fatalf("third %s", c.MethodName())
+	}
+}
+
+func TestSlidingWindowFakeClock(t *testing.T) {
+	clk := clock.NewFake(time.Time{})
+	w := NewSlidingWindow(2, time.Minute).WithClock(clk)
+	ctx := context.Background()
+	if err := w.Wait(ctx, "g"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Wait(ctx, "g"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- w.Wait(ctx, "g") }()
+	select {
+	case err := <-done:
+		t.Fatalf("3rd event should wait, got %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+	clk.Advance(time.Minute)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("window did not release")
 	}
 }
 
