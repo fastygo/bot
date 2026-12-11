@@ -163,6 +163,20 @@ Works on local and Telegram transports unchanged.
 
 ```go
 hub := local.NewHub(local.WithBot(local.BotInfo{Token: "123:secret", FirstName: "Bot"}))
-srv := http.Server{Handler: hub.BotAPI()}
+srv := httptest.NewServer(hub.BotAPI()) // or any http.Server serving hub.BotAPI()
 b, err := bot.New("123:secret", bot.WithServerURL(srv.URL))
 ```
+
+## Removed aliases (cleanup)
+
+| Removed | Use instead |
+| --- | --- |
+| `engine.Context.Replies()` | `Methods()` |
+| `commands.DefaultRegistry()` | `commands.DefaultCatalog()` |
+| `commands.Registry.Lookup(name)` | `Get(name)` |
+| `commands.Registry.Commands()` | `List()` |
+| `link.NewStore()` | `link.NewMemoryStore()` |
+| `telegram.Channel`, `telegram.NewChannel(api)` | `*telegram.API` (implements `core.Sender`) |
+
+`telegram.DeliveryChannel.SendTo` now has the named type `telegram.SenderFunc`
+(same signature).

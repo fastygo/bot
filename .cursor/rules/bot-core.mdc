@@ -5,11 +5,13 @@ alwaysApply: true
 
 # Bot core
 
-- Module: `github.com/fastygo/bot`
-- Product UI: `github.com/fastygo/botapp` (Telegram-like PWA)
-- Adapters: `pwa`, `telegram`, `buildy` — same engine
-- Session: blocked until `syncgate` synced
-- Runner: blind; never decrypt / log plaintext
-- Privacy modes on template/tenant: `admin_open` | `admin_blind` | `admin_grant`
-- Per-agent keys for data when blind; logic separate
-- Panel (`panel/`) is admin control plane; chat UX is not Panel
+- Module: `github.com/fastygo/bot`. Docs: `README.md`, `docs/`.
+- Contract: Telegram Bot API 10.5 JSON in `pkg/botapi`; bot logic returns `[]botapi.Method`.
+- Transports implement `core.UpdateSource` + `core.Sender`: `pkg/local` (no Telegram) and `pkg/telegram`. The engine never imports a transport.
+- `syncgate` is optional: a nil gate allows sessions; when set, no session until synced (ADR 001).
+- Local chat ids live in `[2^52, 2^53)`; persist users by internal id + `link.Store` bindings.
+- Web chat / SSE trust only the session cookie or Bearer token, never `?user=`.
+- Runner is blind: never decrypt or log plaintext. Never log tokens or secrets.
+- Privacy modes: `admin_open` | `admin_blind` | `admin_grant`.
+- `panel/` is the admin control plane (needs `../@Panel`); chat UX is not Panel.
+- Git: commit straight to `main`, linear history, no branches or pull requests.
