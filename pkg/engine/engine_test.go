@@ -171,10 +171,12 @@ func TestNewContext_InlineCallbackHasNoChatID(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("replies = %+v", got)
 	}
-	if got[0].Kind != botapi.OutgoingEditMessageKind || got[0].InlineMessageID != "inline-1" || got[0].ChatID != 0 {
+	edit, ok := got[0].(*botapi.EditMessageText)
+	if !ok || edit.InlineMessageID != "inline-1" || edit.ChatID.Int64() != 0 {
 		t.Fatalf("edit = %+v", got[0])
 	}
-	if got[1].Kind != botapi.OutgoingAnswerCallbackKind || got[1].CallbackQueryID != "cb" {
+	ans, ok := got[1].(*botapi.AnswerCallbackQuery)
+	if !ok || ans.CallbackQueryID != "cb" {
 		t.Fatalf("answer = %+v", got[1])
 	}
 }
@@ -191,8 +193,13 @@ func TestNewContext_InlineQueryAndChosenResult(t *testing.T) {
 		t.Fatalf("inline query context: %+v", c)
 	}
 	c.AnswerInline([]botapi.InlineQueryResult{botapi.InlineArticle("1", "Cat", "A cat")})
-	if got := c.Replies(); len(got) != 1 || got[0].InlineQueryID != "iq" {
-		t.Fatalf("answer inline: %+v", c.Replies())
+	got := c.Replies()
+	if len(got) != 1 {
+		t.Fatalf("answer inline: %+v", got)
+	}
+	aq, ok := got[0].(*botapi.AnswerInlineQuery)
+	if !ok || aq.InlineQueryID != "iq" {
+		t.Fatalf("answer inline: %+v", got)
 	}
 
 	chosen := NewContext(botapi.Update{
@@ -211,9 +218,9 @@ func TestNewContext_InlineQueryAndChosenResult(t *testing.T) {
 func TestNewContext_MyChatMember(t *testing.T) {
 	c := NewContext(botapi.Update{
 		MyChatMember: &botapi.ChatMemberUpdated{
-			Chat:      botapi.Chat{ID: 5, Type: "private"},
-			From:      botapi.User{ID: 8, FirstName: "A"},
-			NewStatus: "kicked",
+			Chat:          botapi.Chat{ID: 5, Type: "private"},
+			From:          botapi.User{ID: 8, FirstName: "A"},
+			NewChatMember: botapi.ChatMember{Status: "kicked"},
 		},
 	})
 	if c.ChatID != 5 || c.From == nil || c.From.ID != 8 {
@@ -235,7 +242,8 @@ func TestReplyHTMLAndCaptionFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || out[0].ParseMode != botapi.ParseModeHTML || out[0].Text != "<b>x&lt;y</b>" {
+	sm, ok := out[0].(*botapi.SendMessage)
+	if !ok || sm.ParseMode != botapi.ParseModeHTML || sm.Text != "<b>x&lt;y</b>" {
 		t.Fatalf("unexpected: %+v", out)
 	}
 }

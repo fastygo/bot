@@ -47,7 +47,7 @@ type Hub struct {
 	chats     map[int64]*botapi.Chat
 	users     map[int64]*botapi.User
 	alloc     *identity.Allocator
-	links     *link.Store
+	links     *link.MemoryStore
 	auth      *identity.Authenticator
 	now       func() time.Time
 	webhookDo func(*http.Request) (*http.Response, error)
@@ -93,7 +93,7 @@ func WithAuthenticator(a *identity.Authenticator) Option {
 	return func(h *Hub) { h.auth = a }
 }
 
-func WithLinkStore(s *link.Store) Option {
+func WithLinkStore(s *link.MemoryStore) Option {
 	return func(h *Hub) { h.links = s }
 }
 
@@ -130,7 +130,7 @@ func NewHub(opts ...Option) *Hub {
 }
 
 func (h *Hub) Auth() *identity.Authenticator  { return h.auth }
-func (h *Hub) Links() *link.Store             { return h.links }
+func (h *Hub) Links() *link.MemoryStore       { return h.links }
 func (h *Hub) Allocator() *identity.Allocator { return h.alloc }
 
 func (h *Hub) SetAuthenticator(a *identity.Authenticator) { h.auth = a }
@@ -242,7 +242,7 @@ func (h *Hub) RegisterUser(firstName, lastName, username string) (identity.Ident
 	if err := h.links.PutIdentity(ident); err != nil {
 		return identity.Identity{}, err
 	}
-	if err := h.links.Link(ident.UserID, identity.ProviderLocal, string(ident.UserID)); err != nil {
+	if err := h.links.Link(string(ident.UserID), identity.ProviderLocal, string(ident.UserID)); err != nil {
 		return identity.Identity{}, err
 	}
 	return ident, nil

@@ -100,10 +100,10 @@ func TestSendQueuePriorityAndShutdown(t *testing.T) {
 	clk := clock.NewFake(time.Unix(1, 0))
 	q := NewSendQueue(QueueConfig{Size: 8, Workers: 1}, nil, nil, send, nil, clk)
 	ctx := context.Background()
-	if err := q.Submit(ctx, PriorityBroadcast, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.SendMessage(1, "b", nil)}); err != nil {
+	if err := q.Submit(ctx, PriorityBroadcast, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(1, "b", nil)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := q.Submit(ctx, PriorityInteractive, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.SendMessage(1, "i", nil)}); err != nil {
+	if err := q.Submit(ctx, PriorityInteractive, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(1, "i", nil)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := q.Shutdown(ctx); err != nil {
@@ -125,7 +125,7 @@ func TestSendQueueSkipsInactive(t *testing.T) {
 	rec := NewMemoryRecipients()
 	rec.Set(Recipient{ChatID: 5, Status: RecipientInactive})
 	q := NewSendQueue(QueueConfig{Size: 4, Workers: 1}, nil, rec, send, nil, clock.Real())
-	if err := q.Submit(context.Background(), PriorityInteractive, 5, ChatPrivate, []botapi.OutgoingMessage{botapi.SendMessage(5, "x", nil)}); err != nil {
+	if err := q.Submit(context.Background(), PriorityInteractive, 5, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(5, "x", nil)}); err != nil {
 		t.Fatal(err)
 	}
 	_ = q.Shutdown(context.Background())
@@ -264,7 +264,7 @@ func TestMapUpdateMyChatMember(t *testing.T) {
 			},
 		},
 	})
-	if got.MyChatMember == nil || got.MyChatMember.NewStatus != "member" || got.MyChatMember.Chat.ID != 2 {
+	if got.MyChatMember == nil || got.MyChatMember.NewChatMember.Status != "member" || got.MyChatMember.Chat.ID != 2 {
 		t.Fatalf("%+v", got.MyChatMember)
 	}
 	ctx := engine.NewContext(got)
@@ -297,7 +297,7 @@ func TestClientSend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Send(context.Background(), []botapi.OutgoingMessage{botapi.SendMessage(1, "hi", nil)}); err != nil {
+	if err := client.Send(context.Background(), []botapi.OutgoingMessage{botapi.OutgoingText(1, "hi", nil)}); err != nil {
 		t.Fatal(err)
 	}
 	if api.count("sendMessage") != 1 {

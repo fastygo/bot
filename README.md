@@ -7,7 +7,7 @@ Telegram is a transport swap: `core.UpdateSource` + `core.Sender`.
 | Transport | Package | Role |
 | --- | --- | --- |
 | Local / PWA | [`pkg/local`](pkg/local) | In-process Bot API hub, `/bot<token>/<method>`, authenticated web chat + SSE |
-| Telegram | [`pkg/telegram`](pkg/telegram) | HTTP client for `api.telegram.org` (or the local hub via `WithServerURL`) |
+| Telegram | [`pkg/telegram`](pkg/telegram) | `API` HTTP client (`Do`/`Updates`) + go-telegram `Client` session |
 | BuildY | adapter name only | Embedder owns the shell |
 
 `github.com/go-telegram/bot` is imported **only** by `pkg/telegram` (and tests
@@ -34,7 +34,7 @@ flowchart LR
     ID["identity + link.Store"]
   end
   subgraph tg ["pkg/telegram"]
-    CLI["Client Do / Updates"]
+    CLI["API + Client"]
   end
   PWA --> CHAT
   APP --> BOTAPI

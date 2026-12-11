@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/identity"
 	"github.com/fastygo/bot/pkg/link"
 )
 
@@ -44,31 +45,80 @@ func (f *fakeSender) Send(_ context.Context, msgs []botapi.OutgoingMessage) erro
 	return f.err
 }
 
+type stubTelegram struct {
+	send   *fakeSender
+	ident  link.Store
+	active func(int64) bool
+}
+
+func (s *stubTelegram) Name() Name { return Telegram }
+func (s *stubTelegram) Capabilities() Capability {
+	return CapText | CapMarkup | CapMedia | CapHTML
+}
+func (s *stubTelegram) Available(_ context.Context, userID string) bool {
+	id, ok, err := s.ident.ByInternal(userID)
+	if err != nil || !ok {
+		return false
+	}
+	if s.active != nil && !s.active(id) {
+		return false
+	}
+	return s.send != nil
+}
+func (s *stubTelegram) Send(ctx context.Context, userID string, msg Message) error {
+	id, ok, err := s.ident.ByInternal(userID)
+	if err != nil || !ok {
+		return err
+	}
+	return s.send.Send(ctx, ToOutgoing(msg, id))
+}
+
 func TestDegradeDropsMedia(t *testing.T) {
-	msg := Message{Text: "", Photo: &botapi.OutgoingPhoto{Caption: "cap", FileID: "x"}, Markup: &botapi.ReplyMarkup{}}
+	msg := Message{Text: "", Photo: &botapi.OutgoingPhoto{Caption: "cap", FileID: "x"}, Markup: &botapi.InlineKeyboardMarkup{}}
 	got := Degrade(msg, CapText)
 	if got.Photo != nil || got.Markup != nil || got.Text != "cap" {
 		t.Fatalf("%+v", got)
 	}
 }
 
+func testSSEAuth(t *testing.T, user identity.UserID) (*identity.Authenticator, string) {
+	t.Helper()
+	a, err := identity.NewAuthenticator([]byte("sse-test-secret"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, _, err := a.Issue(identity.Identity{UserID: user, ChatID: identity.MinLocalID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, tok
+}
+
+func authedSSERequest(path, token string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.AddCookie(&http.Cookie{Name: identity.CookieName, Value: token})
+	return req
+}
+
 func TestRouterFallbackSSEThenTelegram(t *testing.T) {
-	hub := NewSSEHub()
+	auth, tok := testSSEAuth(t, "u1")
+	hub := NewSSEHub().WithAuth(auth)
 	ident := link.NewMemoryStore()
-	_ = ident.Link("u1", 11)
-	tg := &TelegramChannel{SendTo: &fakeSender{}, Identity: ident}
+	_ = ident.LinkTelegram("u1", 11)
+	sender := &fakeSender{}
+	tg := &stubTelegram{send: sender, ident: ident}
 	r := NewRouter(hub, tg)
 	r.Presence = StaticPresence{SSE: map[string]bool{}}
 	if err := r.Deliver(context.Background(), "u1", Message{Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if tg.SendTo.(*fakeSender).last[0].Text != "hi" {
-		t.Fatalf("expected telegram fallback, got %+v", tg.SendTo.(*fakeSender).last)
+	if sender.last[0].Text != "hi" {
+		t.Fatalf("expected telegram fallback, got %+v", sender.last)
 	}
 
 	// Connect SSE and prefer it.
 	rr := flushRecorder{httptest.NewRecorder()}
-	req := httptest.NewRequest(http.MethodGet, "/?user=u1", nil)
+	req := authedSSERequest("/", tok)
 	ctx, cancel := context.WithCancel(req.Context())
 	req = req.WithContext(ctx)
 	done := make(chan struct{})
@@ -78,19 +128,20 @@ func TestRouterFallbackSSEThenTelegram(t *testing.T) {
 	}()
 	waitConnected(t, hub, "u1")
 	r.Presence = StaticPresence{SSE: map[string]bool{"u1": true}}
-	tg.SendTo.(*fakeSender).last = nil
+	sender.last = nil
 	if err := r.Deliver(context.Background(), "u1", Message{Text: "sse-hi"}); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
 	<-done
-	if tg.SendTo.(*fakeSender).last != nil {
+	if sender.last != nil {
 		t.Fatal("telegram should not be used when SSE is connected")
 	}
 }
 
 func TestSSEResumeLastEventID(t *testing.T) {
-	hub := NewSSEHub()
+	auth, tok := testSSEAuth(t, "u")
+	hub := NewSSEHub().WithAuth(auth)
 	if err := hub.Send(context.Background(), "u", Message{Text: "one"}); err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +149,7 @@ func TestSSEResumeLastEventID(t *testing.T) {
 		t.Fatal(err)
 	}
 	rr := flushRecorder{httptest.NewRecorder()}
-	req := httptest.NewRequest(http.MethodGet, "/?user=u", nil)
+	req := authedSSERequest("/", tok)
 	req.Header.Set("Last-Event-ID", "1")
 	ctx, cancel := context.WithCancel(req.Context())
 	req = req.WithContext(ctx)
@@ -111,7 +162,7 @@ func TestSSEResumeLastEventID(t *testing.T) {
 	cancel()
 	<-done
 	body := rr.Body.String()
-	if !strings.Contains(body, "two") || strings.Contains(body, `"Text":"one"`) {
+	if !strings.Contains(body, `"text":"two"`) || strings.Contains(body, `"text":"one"`) {
 		t.Fatalf("resume body %q", body)
 	}
 	if !strings.Contains(body, "id: 2") {
@@ -178,9 +229,9 @@ func TestWebPushEncryptRoundTripAndHTTP(t *testing.T) {
 
 func TestTelegramChannelUsesIdentity(t *testing.T) {
 	ident := link.NewMemoryStore()
-	_ = ident.Link("alice", 77)
+	_ = ident.LinkTelegram("alice", 77)
 	s := &fakeSender{}
-	ch := &TelegramChannel{SendTo: s, Identity: ident, Active: func(id int64) bool { return id == 77 }}
+	ch := &stubTelegram{send: s, ident: ident, active: func(id int64) bool { return id == 77 }}
 	if !ch.Available(context.Background(), "alice") {
 		t.Fatal("available")
 	}
@@ -190,4 +241,23 @@ func TestTelegramChannelUsesIdentity(t *testing.T) {
 	if s.last[0].ChatID != 77 || s.last[0].Text != "yo" {
 		t.Fatalf("%+v", s.last)
 	}
+}
+
+func TestSSERejectsQueryUser(t *testing.T) {
+	hub := NewSSEHub().WithAuth(mustAuth(t))
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/?user=attacker", nil)
+	hub.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d", rr.Code)
+	}
+}
+
+func mustAuth(t *testing.T) *identity.Authenticator {
+	t.Helper()
+	a, err := identity.NewAuthenticator([]byte("sse-test-secret"), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }

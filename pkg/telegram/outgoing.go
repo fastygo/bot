@@ -259,7 +259,7 @@ func mapOutgoingEntities(entities []botapi.MessageEntity) []models.MessageEntity
 	return out
 }
 
-func mapReplyMarkup(markup *botapi.ReplyMarkup) models.ReplyMarkup {
+func mapReplyMarkup(markup *botapi.LegacyMarkup) models.ReplyMarkup {
 	if markup == nil {
 		return nil
 	}
@@ -300,7 +300,7 @@ func mapReplyMarkup(markup *botapi.ReplyMarkup) models.ReplyMarkup {
 	return nil
 }
 
-func mapInlineResults(results []botapi.InlineQueryResult) ([]models.InlineQueryResult, error) {
+func mapInlineResults(results []botapi.InlineResult) ([]models.InlineQueryResult, error) {
 	out := make([]models.InlineQueryResult, 0, len(results))
 	for _, result := range results {
 		mapped, err := mapInlineResult(result)
@@ -312,7 +312,7 @@ func mapInlineResults(results []botapi.InlineQueryResult) ([]models.InlineQueryR
 	return out, nil
 }
 
-func mapInlineResult(result botapi.InlineQueryResult) (models.InlineQueryResult, error) {
+func mapInlineResult(result botapi.InlineResult) (models.InlineQueryResult, error) {
 	kind := result.Type
 	if kind == "" {
 		if result.MessageText != "" {

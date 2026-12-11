@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/identity"
 )
 
 const sseBuf = 32
@@ -29,7 +32,10 @@ type userBuf struct {
 }
 
 // SSEHub is a per-user Server-Sent Events fanout with a small resume buffer.
+// Subscribers must present a session cookie or Bearer token; query parameters
+// such as ?user= are never trusted.
 type SSEHub struct {
+	Auth    *identity.Authenticator
 	mu      sync.Mutex
 	conns   map[string]map[*sseConn]struct{}
 	bufs    map[string]*userBuf
@@ -42,6 +48,12 @@ func NewSSEHub() *SSEHub {
 		bufs:    make(map[string]*userBuf),
 		bufSize: sseBuf,
 	}
+}
+
+// WithAuth sets the authenticator used to identify SSE subscribers.
+func (h *SSEHub) WithAuth(a *identity.Authenticator) *SSEHub {
+	h.Auth = a
+	return h
 }
 
 func (h *SSEHub) Name() Name { return SSE }
@@ -59,7 +71,8 @@ func (h *SSEHub) Connected(userID string) bool {
 }
 
 func (h *SSEHub) Send(_ context.Context, userID string, msg Message) error {
-	body, err := json.Marshal(msg)
+	payload := toBotAPIMessage(userID, msg)
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
@@ -125,16 +138,18 @@ func (h *SSEHub) replay(userID string, lastID int64) []sseEvent {
 	return out
 }
 
-// ServeHTTP streams events for ?user= or X-User-ID. Heartbeats are comments.
+// ServeHTTP streams Bot API Message JSON for the authenticated subscriber.
 func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	userID := r.URL.Query().Get("user")
-	if userID == "" {
-		userID = r.Header.Get("X-User-ID")
-	}
-	if userID == "" {
-		http.Error(w, "user required", http.StatusBadRequest)
+	if h.Auth == nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	sess, err := h.Auth.SessionFromRequest(r)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userID := string(sess.UserID)
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "stream unsupported", http.StatusInternalServerError)
@@ -177,4 +192,24 @@ func (h *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func writeSSE(w http.ResponseWriter, ev sseEvent) {
 	_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Name, ev.Data)
+}
+
+func toBotAPIMessage(userID string, msg Message) botapi.Message {
+	chatID := msg.ChatID
+	m := botapi.Message{
+		Date: time.Now().Unix(),
+		Chat: botapi.Chat{ID: chatID, Type: botapi.ChatTypePrivate},
+		Text: msg.Text,
+		From: &botapi.User{ID: chatID, FirstName: userID, IsBot: true},
+	}
+	if msg.Photo != nil {
+		m.Caption = msg.Photo.Caption
+		if m.Text == "" {
+			m.Text = msg.Photo.Caption
+		}
+	}
+	if ik, ok := msg.Markup.(*botapi.InlineKeyboardMarkup); ok {
+		m.ReplyMarkup = ik
+	}
+	return m
 }

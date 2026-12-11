@@ -34,7 +34,7 @@ type Message struct {
 	Text     string
 	Title    string
 	HTML     bool
-	Markup   *botapi.ReplyMarkup
+	Markup   botapi.ReplyMarkup
 	Photo    *botapi.OutgoingPhoto
 	Document *botapi.OutgoingDocument
 	Video    *botapi.OutgoingVideo
@@ -80,17 +80,17 @@ func ToOutgoing(msg Message, chatID int64) []botapi.OutgoingMessage {
 	if chatID == 0 {
 		chatID = msg.ChatID
 	}
-	id := botapi.ChatID(chatID)
+	markup := botapi.LegacyFromMarkup(msg.Markup)
 	if msg.Photo != nil {
-		return []botapi.OutgoingMessage{botapi.SendPhoto(id, *msg.Photo, msg.Markup)}
+		return []botapi.OutgoingMessage{botapi.OutgoingSendPhoto(chatID, *msg.Photo, markup)}
 	}
 	if msg.Document != nil {
-		return []botapi.OutgoingMessage{botapi.SendDocument(id, *msg.Document, msg.Markup)}
+		return []botapi.OutgoingMessage{botapi.OutgoingSendDocument(chatID, *msg.Document, markup)}
 	}
 	if msg.Video != nil {
-		return []botapi.OutgoingMessage{botapi.SendVideo(id, *msg.Video, msg.Markup)}
+		return []botapi.OutgoingMessage{botapi.OutgoingSendVideo(chatID, *msg.Video, markup)}
 	}
-	out := botapi.SendMessage(id, msg.Text, msg.Markup)
+	out := botapi.OutgoingText(chatID, msg.Text, markup)
 	if msg.HTML {
 		out.ParseMode = botapi.ParseModeHTML
 	}

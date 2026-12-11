@@ -51,7 +51,7 @@ func main() {
 		if token == "" {
 			log.Fatal("TELEGRAM_BOT_TOKEN is required when BOT_TRANSPORT=telegram")
 		}
-		client, err := telegram.NewClient(token)
+		client, err := telegram.NewAPI(token)
 		if err != nil {
 			log.Fatal(err)
 		}

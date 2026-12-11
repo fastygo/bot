@@ -14,8 +14,9 @@ import (
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
-	"github.com/fastygo/bot/pkg/reliability"
 	"github.com/fastygo/bot/pkg/engine"
+	"github.com/fastygo/bot/pkg/link"
+	"github.com/fastygo/bot/pkg/reliability"
 	"github.com/fastygo/bot/pkg/syncgate"
 	tgbot "github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -46,8 +47,8 @@ func TestMapUpdateMessage(t *testing.T) {
 	if got.Message.From == nil || got.Message.From.Username != "ada" {
 		t.Fatalf("unexpected sender: %#v", got.Message.From)
 	}
-	if !got.Message.Date.Equal(time.Unix(1_700_000_000, 0)) {
-		t.Fatalf("unexpected date: %s", got.Message.Date)
+	if got.Message.Date != 1_700_000_000 {
+		t.Fatalf("unexpected date: %d", got.Message.Date)
 	}
 	if len(got.Message.Entities) != 1 || got.Message.Entities[0].Type != "bot_command" {
 		t.Fatalf("unexpected entities: %#v", got.Message.Entities)
@@ -201,7 +202,7 @@ func TestTransportBlocksBeforeHandlingUntilSynced(t *testing.T) {
 }
 
 func TestApplyOutgoingNilBot(t *testing.T) {
-	err := ApplyOutgoing(context.Background(), nil, []botapi.OutgoingMessage{botapi.SendMessage(1, "x", nil)})
+	err := ApplyOutgoing(context.Background(), nil, []botapi.OutgoingMessage{botapi.OutgoingText(1, "x", nil)})
 	if err == nil || !strings.Contains(err.Error(), "bot is nil") {
 		t.Fatalf("err = %v", err)
 	}
@@ -217,9 +218,9 @@ func TestApplyOutgoingTextParseModeAndEditInline(t *testing.T) {
 			Text:      "<b>hi</b>",
 			ParseMode: botapi.ParseModeHTML,
 		},
-		botapi.EditInlineMessageText("im-1", "edited", nil),
-		botapi.AnswerCallbackQuery("cb", "ok", true),
-		botapi.AnswerInlineQuery("iq", []botapi.InlineQueryResult{
+		botapi.OutgoingEditInline("im-1", "edited", nil),
+		botapi.OutgoingCallback("cb", "ok", true),
+		botapi.OutgoingInline("iq", []botapi.InlineResult{
 			botapi.InlineArticle("1", "Title", "Body"),
 			botapi.InlinePhotoURL("2", "https://example/p.jpg", "https://example/t.jpg"),
 			botapi.InlineCachedPhoto("3", "AgAC-file"),
@@ -246,9 +247,9 @@ func TestApplyOutgoingMediaFileIDURLAndUpload(t *testing.T) {
 	api := newFakeAPI(t)
 	bot := testBot(t, api)
 	err := ApplyOutgoing(context.Background(), bot, []botapi.OutgoingMessage{
-		botapi.SendPhoto(1, botapi.OutgoingPhoto{FileID: "AgAC-photo", Caption: "c"}, nil),
-		botapi.SendDocument(1, botapi.OutgoingDocument{URL: "https://example/a.pdf"}, nil),
-		botapi.SendVideo(1, botapi.OutgoingVideo{Filename: "clip.mp4", Data: []byte("video-bytes"), Caption: "<i>v</i>"}, nil),
+		botapi.OutgoingSendPhoto(1, botapi.OutgoingPhoto{FileID: "AgAC-photo", Caption: "c"}, nil),
+		botapi.OutgoingSendDocument(1, botapi.OutgoingDocument{URL: "https://example/a.pdf"}, nil),
+		botapi.OutgoingSendVideo(1, botapi.OutgoingVideo{Filename: "clip.mp4", Data: []byte("video-bytes"), Caption: "<i>v</i>"}, nil),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -285,7 +286,7 @@ func TestApplyOutgoingRetriesTooManyRequests(t *testing.T) {
 	api.failThenOK("sendMessage", 429, 1)
 	bot := testBot(t, api)
 	if err := ApplyOutgoing(context.Background(), bot, []botapi.OutgoingMessage{
-		botapi.SendMessage(1, "retry", nil),
+		botapi.OutgoingText(1, "retry", nil),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +300,7 @@ func TestApplyOutgoingDoesNotRetryBadRequest(t *testing.T) {
 	api.failThenOK("sendMessage", 400, 0)
 	bot := testBot(t, api)
 	err := ApplyOutgoing(context.Background(), bot, []botapi.OutgoingMessage{
-		botapi.SendMessage(1, "nope", nil),
+		botapi.OutgoingText(1, "nope", nil),
 	})
 	if err == nil {
 		t.Fatal("expected error")
@@ -313,7 +314,7 @@ func TestApplyOutgoingHonorsContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	bot := testBot(t, newFakeAPI(t))
-	err := ApplyOutgoing(ctx, bot, []botapi.OutgoingMessage{botapi.SendMessage(1, "x", nil)})
+	err := ApplyOutgoing(ctx, bot, []botapi.OutgoingMessage{botapi.OutgoingText(1, "x", nil)})
 	if !strings.Contains(err.Error(), "canceled") && err != context.Canceled {
 		t.Fatalf("err = %v", err)
 	}
@@ -410,7 +411,7 @@ func TestRedactToken(t *testing.T) {
 }
 
 func TestMapInlineResultUnsupported(t *testing.T) {
-	_, err := mapInlineResult(botapi.InlineQueryResult{Type: "sticker", ID: "1"})
+	_, err := mapInlineResult(botapi.InlineResult{Type: "sticker", ID: "1"})
 	if err == nil {
 		t.Fatal("expected unsupported type")
 	}
@@ -590,7 +591,6 @@ func containsAll(got []string, want ...string) bool {
 	return true
 }
 
-
 func TestDeepLinkAndOnStart(t *testing.T) {
 	link := DeepLink("example_bot", "abc")
 	if link != "https://t.me/example_bot?start=abc" {
@@ -602,6 +602,40 @@ func TestDeepLinkAndOnStart(t *testing.T) {
 	}
 	if _, ok := OnStart("/help"); ok {
 		t.Fatal("help is not start")
+	}
+}
+
+func TestOnStartLinkMiddleware(t *testing.T) {
+	store := link.NewMemoryStore()
+	tok := link.NewTokens([]byte("s"), store, time.Hour)
+	token, err := tok.Issue("acct", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := engine.New(func(_ context.Context, c *engine.Context) error {
+		c.Reply("fallback", nil)
+		return nil
+	}, OnStartLink(tok, store, nil))
+	out, err := bot.Handle(context.Background(), botapi.Update{
+		Message: &botapi.Message{
+			Chat: botapi.Chat{ID: 9, Type: "private"},
+			From: &botapi.User{ID: 99, FirstName: "A"},
+			Text: "/start " + token,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 {
+		t.Fatalf("%+v", out)
+	}
+	sm, ok := out[0].(*botapi.SendMessage)
+	if !ok || !strings.Contains(sm.Text, "linked") {
+		t.Fatalf("%+v", out[0])
+	}
+	internal, ok, _ := store.ByTelegram(99)
+	if !ok || internal != "acct" {
+		t.Fatalf("link %s %v", internal, ok)
 	}
 }
 

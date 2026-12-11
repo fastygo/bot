@@ -197,7 +197,7 @@ func getWebhookInfo(ctx context.Context, bot *tgbot.Bot) (*botapi.WebhookInfo, e
 		HasCustomCertificate: info.HasCustomCertificate,
 		PendingUpdateCount:   info.PendingUpdateCount,
 		IPAddress:            info.IPAddress,
-		LastErrorDate:        info.LastErrorDate,
+		LastErrorDate:        int64(info.LastErrorDate),
 		LastErrorMessage:     info.LastErrorMessage,
 		MaxConnections:       info.MaxConnections,
 		AllowedUpdates:       append([]string(nil), info.AllowedUpdates...),

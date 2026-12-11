@@ -3,12 +3,15 @@ package telegram
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
 	coreadapter "github.com/fastygo/bot/pkg/adapter"
 	"github.com/fastygo/bot/pkg/botapi"
 	"github.com/fastygo/bot/pkg/clock"
+	"github.com/fastygo/bot/pkg/core"
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/events"
 	"github.com/fastygo/bot/pkg/metrics"
@@ -144,7 +147,7 @@ func mapMessage(message *models.Message) *botapi.Message {
 	}
 	return &botapi.Message{
 		MessageID:       int64(message.ID),
-		Date:            time.Unix(int64(message.Date), 0),
+		Date:            int64(message.Date),
 		Chat:            mapChat(message.Chat),
 		From:            mapUserPtr(message.From),
 		Text:            message.Text,
@@ -166,7 +169,7 @@ func mapMaybeInaccessibleMessage(message models.MaybeInaccessibleMessage) *botap
 	if inac := message.InaccessibleMessage; inac != nil {
 		return &botapi.Message{
 			MessageID: int64(inac.MessageID),
-			Date:      time.Unix(int64(inac.Date), 0),
+			Date:      int64(inac.Date),
 			Chat:      mapChat(inac.Chat),
 		}
 	}
@@ -174,7 +177,14 @@ func mapMaybeInaccessibleMessage(message models.MaybeInaccessibleMessage) *botap
 }
 
 func mapChat(chat models.Chat) botapi.Chat {
-	return botapi.Chat{ID: chat.ID, Type: string(chat.Type), Title: chat.Title}
+	return botapi.Chat{
+		ID:        chat.ID,
+		Type:      string(chat.Type),
+		Title:     chat.Title,
+		Username:  chat.Username,
+		FirstName: chat.FirstName,
+		LastName:  chat.LastName,
+	}
 }
 
 func mapUserPtr(user *models.User) *botapi.User {
@@ -292,7 +302,7 @@ func mapVoice(voice *models.Voice) *botapi.Voice {
 type Transport struct {
 	gate    *syncgate.Gate
 	engine  *engine.Bot
-	adapter *coreadapter.TelegramAdapter
+	adapter coreadapter.Base
 	opts    Options
 	queue   *SendQueue
 	clk     clock.Clock
@@ -342,7 +352,11 @@ func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.
 	if err != nil {
 		return err
 	}
-	return t.dispatch(ctx, bot, replies)
+	outgoing, err := botapi.OutgoingFromMethods(replies)
+	if err != nil {
+		return err
+	}
+	return t.dispatch(ctx, bot, outgoing)
 }
 
 func (t *Transport) noteMember(u botapi.Update) {
@@ -354,13 +368,13 @@ func (t *Transport) noteMember(u botapi.Update) {
 		return
 	}
 	status := RecipientActive
-	reason := m.NewStatus
-	if inactiveStatus(m.NewStatus) {
+	reason := m.NewChatMember.Status
+	if inactiveStatus(reason) {
 		status = RecipientInactive
 	}
 	userID := m.From.ID
-	if m.User != nil {
-		userID = m.User.ID
+	if m.NewChatMember.User.ID != 0 {
+		userID = m.NewChatMember.User.ID
 	}
 	t.opts.Recipients.Set(Recipient{
 		ChatID:    m.Chat.ID,
@@ -495,6 +509,7 @@ func newBot(token string, transport *Transport, opts Options) (*tgbot.Bot, error
 // Client is a Telegram Bot API session bound to the shared engine.
 type Client struct {
 	bot       *tgbot.Bot
+	api       *API
 	opts      Options
 	transport *Transport
 	queue     *SendQueue
@@ -517,8 +532,14 @@ func NewClient(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Op
 		clk = clock.Real()
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
+	var apiOpts []APIOption
+	if opts.ServerURL != "" {
+		apiOpts = append(apiOpts, WithServerURL(opts.ServerURL))
+	}
+	api, _ := NewAPI(token, apiOpts...)
 	c := &Client{
 		bot:       bot,
+		api:       api,
 		opts:      opts,
 		transport: transport,
 		events:    opts.Events,
@@ -604,6 +625,27 @@ func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage
 
 // Bot exposes the underlying go-telegram client for advanced callers.
 func (c *Client) Bot() *tgbot.Bot { return c.bot }
+
+// Do implements core.Sender using the HTTP Bot API client.
+func (c *Client) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
+	if c == nil || c.api == nil {
+		return nil, fmt.Errorf("telegram: client has no API transport")
+	}
+	return c.api.Do(ctx, m)
+}
+
+// Updates implements core.UpdateSource using getUpdates.
+func (c *Client) Updates(ctx context.Context) ([]botapi.Update, error) {
+	if c == nil || c.api == nil {
+		return nil, fmt.Errorf("telegram: client has no API transport")
+	}
+	return c.api.Updates(ctx)
+}
+
+var (
+	_ core.UpdateSource = (*Client)(nil)
+	_ core.Sender       = (*Client)(nil)
+)
 
 // RunPolling starts Telegram long polling and returns when ctx is canceled.
 func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot) error {

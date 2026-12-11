@@ -15,10 +15,14 @@ func TestLinkResolveAndMigrate(t *testing.T) {
 	if err := s.PutIdentity(ident); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Link(id, identity.ProviderLocal, "local-ada"); err != nil {
+	if err := s.Link(string(id), identity.ProviderLocal, "local-ada"); err != nil {
 		t.Fatal(err)
 	}
-	got, ok := s.Resolve(identity.ProviderLocal, "local-ada")
+	gotID, ok, err := s.Resolve(identity.ProviderLocal, "local-ada")
+	if err != nil || !ok || gotID != string(id) {
+		t.Fatalf("%v %v %v", ok, gotID, err)
+	}
+	got, ok := s.Identity(id)
 	if !ok || got.ChatID != identity.MinLocalID {
 		t.Fatalf("%v %+v", ok, got)
 	}
@@ -32,15 +36,15 @@ func TestLinkResolveAndMigrate(t *testing.T) {
 	if err != nil || migrated.UserID != id {
 		t.Fatalf("%v %+v", err, migrated)
 	}
-	got, ok = s.Resolve(identity.ProviderTelegram, tgID)
-	if !ok || got.UserID != id {
-		t.Fatalf("telegram bind %v %+v", ok, got)
+	gotID, ok, err = s.Resolve(identity.ProviderTelegram, tgID)
+	if err != nil || !ok || gotID != string(id) {
+		t.Fatalf("telegram bind %v %v %v", ok, gotID, err)
 	}
 	// webapp canonicalizes to telegram
-	if err := s.Link(id, identity.ProviderWebApp, tgID); err != nil {
+	if err := s.Link(string(id), identity.ProviderWebApp, tgID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.Resolve(identity.ProviderTelegram, tgID); !ok {
+	if _, ok, _ := s.Resolve(identity.ProviderTelegram, tgID); !ok {
 		t.Fatal("webapp alias")
 	}
 	if _, err := s.MigrateTelegram(tok, tgID); err == nil {

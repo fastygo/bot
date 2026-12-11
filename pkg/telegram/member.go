@@ -1,8 +1,6 @@
 package telegram
 
 import (
-	"time"
-
 	"github.com/fastygo/bot/pkg/botapi"
 	"github.com/go-telegram/bot/models"
 )
@@ -11,17 +9,21 @@ func mapChatMemberUpdated(u *models.ChatMemberUpdated) *botapi.ChatMemberUpdated
 	if u == nil {
 		return nil
 	}
-	out := &botapi.ChatMemberUpdated{
-		Chat:      mapChat(u.Chat),
-		From:      mapUser(u.From),
-		Date:      time.Unix(int64(u.Date), 0),
-		OldStatus: string(u.OldChatMember.Type),
-		NewStatus: string(u.NewChatMember.Type),
+	return &botapi.ChatMemberUpdated{
+		Chat:          mapChat(u.Chat),
+		From:          mapUser(u.From),
+		Date:          int64(u.Date),
+		OldChatMember: mapChatMember(u.OldChatMember),
+		NewChatMember: mapChatMember(u.NewChatMember),
 	}
-	if user := chatMemberUser(u.NewChatMember); user != nil {
-		out.User = user
+}
+
+func mapChatMember(m models.ChatMember) botapi.ChatMember {
+	cm := botapi.ChatMember{Status: string(m.Type)}
+	if user := chatMemberUser(m); user != nil {
+		cm.User = *user
 	}
-	return out
+	return cm
 }
 
 func chatMemberUser(m models.ChatMember) *botapi.User {

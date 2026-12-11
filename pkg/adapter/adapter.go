@@ -37,6 +37,12 @@ type Base struct {
 
 func New(name Name) Base { return Base{AdapterName: name} }
 
+// NewTelegram returns the Telegram-named adapter boundary.
+func NewTelegram() Base { return New(Telegram) }
+
+// NewPWA returns the PWA-named adapter boundary.
+func NewPWA() Base { return New(PWA) }
+
 func (b Base) Name() Name { return b.AdapterName }
 
 func (b Base) ReadyForSession(g *syncgate.Gate) error {

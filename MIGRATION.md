@@ -38,8 +38,14 @@ out := []botapi.Method
 
 - `c.Reply`, `c.AnswerCallback`, `c.EditMessage`, `c.SendChatAction`, `c.Do(m)`
 
-Compat shim: `botapi.OutgoingMessage.ToMethod()` and `botapi.MethodsFromOutgoing`.
-The mixed `botapi.ReplyMarkup` struct is now `botapi.LegacyMarkup`.
+Compat shim: `botapi.OutgoingMessage.ToMethod()`, `botapi.OutgoingFromMethod`,
+and `botapi.MethodsFromOutgoing`. The mixed `botapi.ReplyMarkup` struct is now
+`botapi.LegacyMarkup`. Helper constructors that used to share Method type names
+are `OutgoingText`, `OutgoingSendPhoto`, `OutgoingCallback`, `OutgoingEdit`,
+`OutgoingInline`, …
+
+`telegram.Client` (go-telegram session) still sends `[]OutgoingMessage`.
+`telegram.API` / `Client.Do` speak Method JSON. Convert at the boundary.
 
 ## Reply markup types
 
@@ -63,10 +69,15 @@ type Sender interface {
 }
 ```
 
-`pkg/telegram.Client` and `pkg/local.Source` / `pkg/local.Sender` implement them.
+`telegram.API` and `telegram.Client` both implement them (`Client` embeds an
+HTTP API for `Do`/`Updates`; `StartPolling` still uses go-telegram/bot).
+`pkg/local.Source` / `pkg/local.Sender` implement them for the in-process hub.
 `pkg/adapter` no longer has `TelegramAdapter` / `PWAAdapter` types. Use
 `adapter.New(adapter.Telegram)` / `adapter.New(adapter.PWA)` for the sync-gate
 boundary, and construct transports in `pkg/telegram` / `pkg/local`.
+
+`link.DeepLink` / `link.OnStart` moved to `telegram.DeepLink` /
+`telegram.OnStartLink`. `delivery.TelegramChannel` is `telegram.DeliveryChannel`.
 
 ## Optional syncgate
 

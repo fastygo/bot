@@ -1,5 +1,6 @@
-// Package link maps internal user ids to Telegram user ids and issues
-// one-time deep-link tokens (t.me/<bot>?start=<token>).
+// Package link maps an internal identity onto provider-specific external IDs
+// and issues one-time /start tokens. Telegram deep links (t.me) live in
+// pkg/telegram.
 package link
 
 import (
@@ -9,11 +10,13 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/fastygo/bot/pkg/identity"
 )
 
 const (
@@ -24,15 +27,20 @@ const (
 )
 
 var (
-	ErrToken = errors.New("link: invalid or expired token")
-	ErrUsed  = errors.New("link: token already used")
-	ErrLimit = errors.New("link: start payload exceeds 64 characters")
+	ErrToken        = errors.New("link: invalid or expired token")
+	ErrUsed         = errors.New("link: token already used")
+	ErrLimit        = errors.New("link: start payload exceeds 64 characters")
+	ErrNotFound     = errors.New("link: not found")
+	ErrTokenUsed    = errors.New("link: start token already used")
+	ErrTokenExpired = errors.New("link: start token expired")
+	ErrEmpty        = errors.New("link: empty id")
 )
 
-// Store maps internal user ids to Telegram user ids and records used tokens.
+// Store maps internal user ids to provider-specific external ids and records used tokens.
 type Store interface {
-	Link(internalID string, telegramUserID int64) error
+	Link(internalID string, provider, externalID string) error
 	Unlink(internalID string) error
+	Resolve(provider, externalID string) (internalID string, ok bool, err error)
 	ByInternal(internalID string) (telegramUserID int64, ok bool, err error)
 	ByTelegram(telegramUserID int64) (internalID string, ok bool, err error)
 	UseNonce(nonce string, exp, now time.Time) (first bool, err error)
@@ -40,56 +48,108 @@ type Store interface {
 
 // MemoryStore is an in-process identity + nonce store.
 type MemoryStore struct {
-	mu    sync.Mutex
-	byInt map[string]int64
-	byTg  map[int64]string
-	used  map[string]time.Time
+	mu         sync.Mutex
+	byKey      map[string]string            // provider\x00external -> internal
+	byIntProv  map[string]map[string]string // internal -> provider -> external
+	identities map[identity.UserID]identity.Identity
+	bindings   map[identity.UserID][]Binding
+	tokens     map[string]startToken
+	used       map[string]time.Time
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
-		byInt: make(map[string]int64),
-		byTg:  make(map[int64]string),
-		used:  make(map[string]time.Time),
+		byKey:      make(map[string]string),
+		byIntProv:  make(map[string]map[string]string),
+		identities: make(map[identity.UserID]identity.Identity),
+		bindings:   make(map[identity.UserID][]Binding),
+		tokens:     make(map[string]startToken),
+		used:       make(map[string]time.Time),
 	}
 }
 
-func (s *MemoryStore) Link(internalID string, telegramUserID int64) error {
+// NewStore is an alias for NewMemoryStore.
+func NewStore() *MemoryStore { return NewMemoryStore() }
+
+func bindKey(provider, externalID string) string {
+	return identity.CanonicalProvider(provider) + "\x00" + externalID
+}
+
+func (s *MemoryStore) Link(internalID string, provider, externalID string) error {
+	if internalID == "" || provider == "" || externalID == "" {
+		return ErrEmpty
+	}
+	provider = identity.CanonicalProvider(provider)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if prev, ok := s.byInt[internalID]; ok {
-		delete(s.byTg, prev)
+	uid := identity.UserID(internalID)
+	if _, ok := s.identities[uid]; !ok {
+		s.identities[uid] = identity.Identity{UserID: uid}
 	}
-	if prev, ok := s.byTg[telegramUserID]; ok {
-		delete(s.byInt, prev)
+	s.byKey[bindKey(provider, externalID)] = internalID
+	if s.byIntProv[internalID] == nil {
+		s.byIntProv[internalID] = make(map[string]string)
 	}
-	s.byInt[internalID] = telegramUserID
-	s.byTg[telegramUserID] = internalID
+	s.byIntProv[internalID][provider] = externalID
+	list := s.bindings[uid]
+	replaced := false
+	for i, b := range list {
+		if b.Provider == provider {
+			list[i] = Binding{Provider: provider, ExternalID: externalID}
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		list = append(list, Binding{Provider: provider, ExternalID: externalID})
+	}
+	s.bindings[uid] = list
 	return nil
 }
 
 func (s *MemoryStore) Unlink(internalID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if tg, ok := s.byInt[internalID]; ok {
-		delete(s.byTg, tg)
-		delete(s.byInt, internalID)
+	for prov, ext := range s.byIntProv[internalID] {
+		delete(s.byKey, bindKey(prov, ext))
 	}
+	delete(s.byIntProv, internalID)
+	uid := identity.UserID(internalID)
+	delete(s.bindings, uid)
 	return nil
+}
+
+func (s *MemoryStore) Resolve(provider, externalID string) (string, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, ok := s.byKey[bindKey(provider, externalID)]
+	return id, ok, nil
 }
 
 func (s *MemoryStore) ByInternal(internalID string) (int64, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, ok := s.byInt[internalID]
-	return id, ok, nil
+	ext, ok := s.byIntProv[internalID][identity.ProviderTelegram]
+	if !ok {
+		return 0, false, nil
+	}
+	n, err := strconv.ParseInt(ext, 10, 64)
+	if err != nil {
+		return 0, false, nil
+	}
+	return n, true, nil
 }
 
 func (s *MemoryStore) ByTelegram(telegramUserID int64) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, ok := s.byTg[telegramUserID]
+	id, ok := s.byKey[bindKey(identity.ProviderTelegram, strconv.FormatInt(telegramUserID, 10))]
 	return id, ok, nil
+}
+
+// LinkTelegram binds internalID to a numeric Telegram user id.
+func (s *MemoryStore) LinkTelegram(internalID string, telegramUserID int64) error {
+	return s.Link(internalID, identity.ProviderTelegram, strconv.FormatInt(telegramUserID, 10))
 }
 
 func (s *MemoryStore) UseNonce(nonce string, exp, now time.Time) (bool, error) {
@@ -185,12 +245,6 @@ func (t *Tokens) Consume(token string, now time.Time) (string, error) {
 		}
 	}
 	return id, nil
-}
-
-// DeepLink builds https://t.me/<bot>?start=<token>. bot is a username without @.
-func DeepLink(botUsername, token string) string {
-	botUsername = strings.TrimPrefix(botUsername, "@")
-	return fmt.Sprintf("https://t.me/%s?start=%s", botUsername, token)
 }
 
 // StartPayload extracts the /start argument. Telegram delivers "/start TOKEN"
