@@ -4,6 +4,7 @@ package syncgate
 import (
 	"errors"
 	"fmt"
+	"sync"
 )
 
 var (
@@ -26,8 +27,10 @@ type State struct {
 	Synced    bool
 }
 
-// Gate enforces "no session until synced".
+// Gate enforces "no session until synced". A nil *Gate is treated by adapters
+// as "no gate" (sessions allowed). Methods are safe for concurrent use.
 type Gate struct {
+	mu    sync.RWMutex
 	state State
 }
 
@@ -36,11 +39,21 @@ func New(local State) *Gate {
 }
 
 func (g *Gate) State() State {
+	if g == nil {
+		return State{}
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
 	return g.state
 }
 
 // ObserveRemote records a verified remote tip and updates sync flag.
 func (g *Gate) ObserveRemote(tip Tip) error {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	if !tip.Verified {
 		g.state.Synced = false
 		return fmt.Errorf("%w: tip not verified", ErrNotSynced)
@@ -61,11 +74,21 @@ func (g *Gate) ObserveRemote(tip Tip) error {
 
 // MarkDirty forces resync before the next session.
 func (g *Gate) MarkDirty() {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.state.Synced = false
 }
 
 // EnsureSynced must pass before starting a session / handling live turns.
 func (g *Gate) EnsureSynced() error {
+	if g == nil {
+		return nil
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
 	if !g.state.Synced {
 		return ErrSessionDenied
 	}
