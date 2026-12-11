@@ -17,8 +17,8 @@
 
 ## Runtime parity
 
-- [x] PWA adapter exists.
-- [x] Telegram adapter exists.
+- [x] PWA / local hub (`pkg/local`) implements Bot API 10.5 without Telegram.
+- [x] Telegram `Client` implements `core.UpdateSource` + `core.Sender`.
 - [x] BuildY adapter boundary exists (transport stub).
 - [x] BuildY **embed surface** for portable support bot (FAB + BotApp template
       S1–S4). See BotApp
@@ -53,3 +53,6 @@
   recipient status), Mini App / Login Widget validation, account linking,
   multi-channel delivery (Telegram / Web Push VAPID / SSE), signed integration
   webhooks, inbound send API, Prometheus text metrics, `/healthz` `/readyz`.
+- 2026-12-11: Bot API 10.5 wire types (`Date` unix int64, Method, ReplyMarkup
+  split), `pkg/local` hub + authenticated PWA SSE, `engine.Router`, identity
+  + generalized link.Store, reliability pipeline, optional mutexed syncgate.

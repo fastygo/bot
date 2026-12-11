@@ -7,15 +7,11 @@ import (
 	"github.com/fastygo/bot/pkg/adapter"
 	"github.com/fastygo/bot/pkg/botapi"
 	"github.com/fastygo/bot/pkg/engine"
-	"github.com/fastygo/bot/pkg/syncgate"
 )
 
 func main() {
-	gate := syncgate.New(syncgate.State{})
-	_ = gate.ObserveRemote(syncgate.Tip{Seq: 1, Hash: "demo", Verified: true})
-
 	bot := engine.New(func(ctx context.Context, c *engine.Context) error {
-		c.Reply("Synced. Echo: "+c.Text, &botapi.ReplyMarkup{
+		c.Reply("Echo: "+c.Text, &botapi.InlineKeyboardMarkup{
 			InlineKeyboard: [][]botapi.InlineKeyboardButton{
 				{{Text: "Save", CallbackData: "save"}},
 			},
@@ -23,16 +19,20 @@ func main() {
 		return nil
 	})
 
-	a := adapter.NewPWA()
-	out, err := a.HandleUpdate(context.Background(), bot, gate, botapi.Update{
+	// nil gate: embedding apps without blind sync run immediately.
+	a := adapter.New(adapter.PWA)
+	out, err := a.HandleUpdate(context.Background(), bot, nil, botapi.Update{
 		Message: &botapi.Message{
-			Chat: botapi.Chat{ID: 1, Type: "private"},
+			Chat: botapi.Chat{ID: 1, Type: botapi.ChatTypePrivate},
 			Text: "hello",
 			From: &botapi.User{ID: 1, FirstName: "Demo"},
+			Date: 1700000000,
 		},
 	})
 	if err != nil {
 		panic(err)
 	}
-	fmt.Printf("%+v\n", out)
+	for _, m := range out {
+		fmt.Printf("%s %+v\n", m.MethodName(), m)
+	}
 }

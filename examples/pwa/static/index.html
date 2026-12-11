@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FastyGo local chat</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { max-width: 40rem; margin: 1.5rem auto; padding: 0 1rem; }
+    #log { border: 1px solid #8884; min-height: 16rem; padding: 0.75rem; white-space: pre-wrap; }
+    .msg { margin: 0.4rem 0; }
+    .me { color: #0a7; }
+    .bot { color: #07a; }
+    .row { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+    input, button { font: inherit; padding: 0.4rem 0.6rem; }
+    input { flex: 1; }
+    .btns { margin-top: 0.35rem; }
+    .btns button { margin-right: 0.35rem; }
+  </style>
+</head>
+<body>
+  <h1>Local Bot API chat</h1>
+  <p>Same contracts as Telegram. Sign in, chat, press inline buttons. SSE streams bot <code>Message</code> JSON.</p>
+  <div id="who"></div>
+  <div id="log"></div>
+  <div class="row">
+    <input id="name" placeholder="First name" value="Ada" />
+    <button id="join">Join</button>
+  </div>
+  <div class="row">
+    <input id="text" placeholder="Message or /start" />
+    <button id="send">Send</button>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

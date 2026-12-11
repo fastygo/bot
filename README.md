@@ -1,36 +1,74 @@
 # FastyGo Bot
 
-`github.com/fastygo/bot` — universal Telegram-shaped bot core for FastyGo.
+`github.com/fastygo/bot` — Telegram-shaped bot core that runs **without Telegram**
+(PWA / any Go app) on the **same Bot API 10.5 contracts**. Switching to real
+Telegram is a transport swap: `core.UpdateSource` + `core.Sender`.
 
-One bot logic, three adapters (stabilize first, split later):
+| Transport | Package | Role |
+| --- | --- | --- |
+| Local / PWA | [`pkg/local`](pkg/local) | In-process Bot API hub, `/bot<token>/<method>`, authenticated web chat + SSE |
+| Telegram | [`pkg/telegram`](pkg/telegram) | HTTP client for `api.telegram.org` (or the local hub via `WithServerURL`) |
+| BuildY | adapter name only | Embedder owns the shell |
 
-| Adapter | Role |
-| --- | --- |
-| `pwa` | Telegram-like chat UX in the browser |
-| `telegram` | Optional real Telegram Bot API transport |
-| `buildy` | BuildY / agent session as the same bot instance |
+`github.com/go-telegram/bot` is imported **only** by `pkg/telegram` (and tests
+that prove it can talk to `pkg/local`).
 
-Shared medium (near-term): **`RecordStore`** for industry app data
-(`sqlite` default durable path — [ADR 002](.project/adr/002-data-ports-recordstore-first.md)).  
-Optional experiment: **private Git** as an untrusted encrypted object store
-(`envelope` + blind Runner).  
-Admin works in Cursor on decrypted **logic** (prompts, skills, tools).  
-User data privacy modes (`admin_open` | `admin_blind` | `admin_grant`) apply to
-the experimental sync track, not as the only way to store CRM rows.
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph shells [Shells]
+    PWA["Browser PWA chat"]
+    TG["Telegram users"]
+    APP["Any Go app"]
+  end
+  subgraph localhub ["pkg/local Hub"]
+    BOTAPI["/bot&lt;token&gt;/method"]
+    CHAT["/chat authenticated SSE"]
+  end
+  subgraph core [Shared contracts]
+    API["pkg/botapi Update / Method"]
+    IF["core.UpdateSource + Sender"]
+    REL["pkg/reliability"]
+    ENG["engine.Router"]
+    ID["identity + link.Store"]
+  end
+  subgraph tg ["pkg/telegram"]
+    CLI["Client Do / Updates"]
+  end
+  PWA --> CHAT
+  APP --> BOTAPI
+  CHAT --> API
+  BOTAPI --> API
+  TG --> CLI
+  CLI --> API
+  API --> IF
+  IF --> REL --> ENG
+  ENG --> IF
+  ID --- ENG
+```
+
+Session handling is blocked by [`pkg/syncgate`](pkg/syncgate) **only when a gate
+is provided**. A nil gate means the embedding app does not use blind sync.
 
 ## Packages
 
 | Path | Role |
 | --- | --- |
-| [`pkg/botapi`](pkg/botapi) | Telegram-like Update / Message / CallbackQuery contracts |
-| [`pkg/engine`](pkg/engine) | Handlers, middleware, bot runtime |
-| [`pkg/syncgate`](pkg/syncgate) | **No session start until remote tip is synced** |
+| [`pkg/botapi`](pkg/botapi) | Bot API 10.5 Update / Message / Method / Response envelope |
+| [`pkg/core`](pkg/core) | `UpdateSource`, `Sender` — engine/adapter depend on these |
+| [`pkg/engine`](pkg/engine) | Handlers, middleware, `Router` |
+| [`pkg/runtime`](pkg/runtime) | Wires source + sender + reliability + optional gate |
+| [`pkg/reliability`](pkg/reliability) | Dedup, priority queue, inactive store, pluggable limiter |
+| [`pkg/identity`](pkg/identity) | Opaque `UserID`, local ChatID range, HMAC session |
+| [`pkg/link`](pkg/link) | `Link(internal, provider, externalID)` + `/start` migrate tokens |
+| [`pkg/local`](pkg/local) | In-process Bot API + PWA chat HTTP |
+| [`pkg/telegram`](pkg/telegram) | Telegram HTTP client, DeepLink, 403 / my_chat_member, rate policy |
+| [`pkg/syncgate`](pkg/syncgate) | Optional no-session-until-synced |
 | [`pkg/privacy`](pkg/privacy) | Admin visibility modes |
 | [`pkg/envelope`](pkg/envelope) | Opaque signed ciphertext envelopes |
-| [`pkg/adapter`](pkg/adapter) | Shared sync-gated adapter boundary |
-| [`pkg/telegram`](pkg/telegram) | go-telegram/bot polling and webhook transport |
+| [`pkg/adapter`](pkg/adapter) | Shared sync-gated boundary (no `TelegramAdapter` type) |
 | [`pkg/webapp`](pkg/webapp) | Mini App `initData` + Login Widget validation (stdlib crypto) |
-| [`pkg/link`](pkg/link) | Telegram↔PWA account linking tokens and identity store |
 | [`pkg/delivery`](pkg/delivery) | Channel-agnostic outbound envelope (Telegram, Web Push, SSE) |
 | [`pkg/events`](pkg/events) | Signed outbound integration webhooks |
 | [`pkg/sendapi`](pkg/sendapi) | Inbound HMAC/bearer send API |
@@ -42,19 +80,48 @@ the experimental sync track, not as the only way to store CRM rows.
 
 Product UI lives in [`github.com/fastygo/botapp`](../@BotApp).
 
-## Project documentation
+## Local numeric IDs
 
-The implementation roadmap, near-term plan, and LLM-friendly progress tracker
-are in [`.project/README.md`](.project/README.md).
+Non-Telegram users get `botapi.User.ID` / private `Chat.ID` from
+
+`[1<<52, 1<<53)` = `[4503599627370496, 9007199254740992)`.
+
+Telegram user IDs have historically been below 2^52; group IDs are negative.
+Every value in this range is a JavaScript-safe integer. `link.Store` binds
+`(provider, externalID)` → internal `UserID`, so a migrate to real Telegram
+never treats a local ChatID as a Telegram id.
+
+See [`pkg/identity`](pkg/identity).
+
+## Config / run
+
+**PWA, zero Telegram** (default):
+
+```bash
+go run ./examples/pwa
+# open http://127.0.0.1:8080
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `BOT_TRANSPORT` | `local` (default) or `telegram` |
+| `BOT_TOKEN` | Local hub token, shape `<digits>:<secret>` (default `100000:local-pwa-demo`) |
+| `LOCAL_ADDR` | HTTP bind (default `127.0.0.1:8080`) |
+| `SESSION_SECRET` | HMAC key for PWA session cookies / Bearer tokens |
+| `TELEGRAM_BOT_TOKEN` | Required when `BOT_TRANSPORT=telegram` |
+
+The **same** `engine.Router` is used in both modes. Point
+`github.com/go-telegram/bot` at the hub with `bot.WithServerURL("http://127.0.0.1:8080")`.
 
 ## Invariants
 
-1. Session must not start until `syncgate` reports tip synced **when blind sync is enabled**.
+1. Session must not start until `syncgate` reports tip synced **when a gate is set**.
 2. Runner never decrypts or logs plaintext bodies (experimental blind path).
 3. Markdown / CRM plaintext is never a git-tracked **ciphertext** remote artifact.
 4. Industry CRUD uses `RecordStore` (ADR 002); Git envelopes are opt-in.
 5. Per-agent keys for data when `admin_blind`; logic keys separate (experiment).
-6. One Cursor SDK key per tenant during stabilization; Git remote only if sync experiment is on.
+6. SSE subscribers are authenticated (session cookie or Bearer). Query `?user=` is ignored.
+7. Never log bot tokens or session secrets.
 
 ## Reliability, Mini Apps, delivery (opt-in)
 
@@ -166,13 +233,15 @@ Stores are interfaces (`DedupStore`, `RecipientStore`, `link.Store`,
 
 ```bash
 go test ./...
-# packages this change touches, with the race detector:
-go test -race ./pkg/telegram ./pkg/webapp ./pkg/link ./pkg/delivery \
-  ./pkg/events ./pkg/sendapi ./pkg/metrics ./pkg/httpsvc ./pkg/httpsig ./pkg/clock
+go test -race ./pkg/botapi ./pkg/core ./pkg/engine ./pkg/adapter ./pkg/syncgate \
+  ./pkg/reliability ./pkg/identity ./pkg/link ./pkg/local ./pkg/telegram ./pkg/runtime \
+  ./pkg/webapp ./pkg/delivery ./pkg/events ./pkg/sendapi ./pkg/metrics ./pkg/httpsvc
 ```
 
 `pkg/records` and `panel` may fail to build in environments without
 `golang.org` module proxy access or without the `../@Panel` replace target.
+
+Breaking API notes: [MIGRATION.md](MIGRATION.md).
 
 ## License
 

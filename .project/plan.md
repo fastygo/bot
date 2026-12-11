@@ -5,13 +5,13 @@
 - [x] Map Telegram message and callback updates to `botapi`.
 - [x] Send messages and answer callback queries through the transport.
 - [x] Map inline and reply keyboards, including `web_app` button metadata.
-- [ ] Add handler helpers for callback acknowledgement and message editing.
+- [x] Add handler helpers for callback acknowledgement and message editing.
 
 ## Phase 2 — Media
 
 - [x] Add portable media input contracts.
 - [~] Add portable outgoing photo contract; defer transport mapping.
-- [ ] Map essential Telegram media updates and send methods.
+- [x] Map essential Telegram media updates and send methods (`sendPhoto` / `sendDocument` / `sendVideo`).
 
 ## Phase 3 — Webhooks
 
@@ -23,7 +23,7 @@
 - [x] Verify Telegram Web App data (`pkg/webapp`).
 - [x] `web_app` keyboard helpers and `setChatMenuButton`.
 - [x] Account linking via `t.me/<bot>?start=` tokens (`pkg/link`).
-- [ ] Define equivalent PWA and BuildY Mini App contracts.
+- [x] Define equivalent PWA local-auth contracts (HMAC session); BuildY Mini App still embedder-owned.
 
 ## Phase 6 — Data ports (stability first)
 
