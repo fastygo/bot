@@ -19,31 +19,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # go.mod version and the latest stable release.
         go: [go.mod, stable]
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-go@v7
         with:
           go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
-
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - name: Build
         run: go build ./...
-
       - name: Vet
         run: go vet ./...
-
       - name: Test
         run: go test ./...
-
       - name: Race
         run: go test -race ./...
-
       - name: Web Push (frozen, -tags webpush)
         run: make test-webpush
-
+      - name: Web client
+        run: make web
       - name: go.mod is tidy
         run: go mod tidy -diff
 

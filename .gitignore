@@ -30,3 +30,7 @@ go.work.sum
 *.swp
 .DS_Store
 Thumbs.db
+
+# Web client
+web/node_modules/
+web/dist/

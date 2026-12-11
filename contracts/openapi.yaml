@@ -297,7 +297,8 @@ paths:
       summary: Live events (Server-Sent Events).
       description: |
         Events: ready {user_id}; message, message_edited (Message); message_deleted {chat_id, message_id};
-        chat (ChatView, after membership/keyboard/title changes); typing {chat_id, user_id, action}; ping.
+        chat_updated (ChatView); chat_removed {chat_id}; reply_keyboard {chat_id, reply_keyboard};
+        chat_action {chat_id, user, action}; ping.
       responses:
         '200': {description: An event stream., content: {text/event-stream: {schema: {type: string}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}

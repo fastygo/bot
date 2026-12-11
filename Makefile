@@ -58,5 +58,13 @@ run-pwa: ## Run the PWA example on the local hub (BOT_TRANSPORT=telegram for Tel
 run-minimal: ## Run the minimal in-process example
 	$(GO) run ./examples/minimal
 
+.PHONY: web
+web: ## Build the Svelte messenger client into internal/webui/app
+	cd web && npm ci && npm run build
+
+.PHONY: web-dev
+web-dev: ## Vite on :5174, proxies to BOT_URL (default http://127.0.0.1:18140)
+	cd web && npm run dev
+
 .PHONY: check
 check: lint test race test-webpush ## Everything CI runs

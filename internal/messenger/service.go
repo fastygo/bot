@@ -668,10 +668,10 @@ func (s *Service) PressButton(ctx context.Context, uid, chatID, msgID int64, dat
 		return CallbackAnswer{}, errorf(ErrInvalid, "buttons belong to bots")
 	}
 	id := s.randomID()
-	s.Hub.Expect(id)
+	wait := s.Hub.Expect(id)
 	q := &botapi.CallbackQuery{ID: id, From: *apiUser(me), Message: s.render(ctx, c, m, bot, us, false), ChatInstance: chatInstance(c.ID), Data: data}
 	s.deliver(ctx, bot.ID, botapi.Update{CallbackQuery: q})
-	raw, ok := s.Hub.Await(ctx, id, s.CallbackTimeout)
+	raw, ok := s.Hub.Await(ctx, id, wait, s.CallbackTimeout)
 	if !ok {
 		return CallbackAnswer{}, nil
 	}
@@ -729,7 +729,7 @@ func (s *Service) InlineQuery(ctx context.Context, uid, chatID int64, botUsernam
 		return InlineResults{}, errorf(ErrInvalid, "inline query is too long")
 	}
 	id := s.randomID()
-	s.Hub.Expect(id)
+	wait := s.Hub.Expect(id)
 	chatType := "sender"
 	if c.Type == ChatGroup {
 		chatType = "group"
@@ -738,7 +738,7 @@ func (s *Service) InlineQuery(ctx context.Context, uid, chatID int64, botUsernam
 	}
 	s.deliver(ctx, bot.ID, botapi.Update{InlineQuery: &botapi.InlineQuery{ID: id, From: *apiUser(me), Query: query, ChatType: chatType}})
 	out := InlineResults{QueryID: id, Bot: viewUser(bot), Results: json.RawMessage("[]")}
-	raw, ok := s.Hub.Await(ctx, id, s.InlineTimeout)
+	raw, ok := s.Hub.Await(ctx, id, wait, s.InlineTimeout)
 	if !ok {
 		return out, nil
 	}

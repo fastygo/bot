@@ -422,3 +422,35 @@ func TestCommandsMenuAndMethodErrors(t *testing.T) {
 		t.Fatalf("getMe without a body: %d %s", status, body)
 	}
 }
+
+func TestBotFatherInlineManagementAnswersButtons(t *testing.T) {
+	a := testapp.New(t)
+	a.NewBot(t, "Mgr", "mgr_bot")
+	bf := a.Private(t, "BotFather")
+	a.Say(t, bf.ID, "/mybots")
+	h := a.History(t, bf.ID)
+	list := h[len(h)-1]
+	if !strings.Contains(string(list.ReplyMarkup), "@mgr_bot") {
+		t.Fatalf("/mybots keyboard = %s", list.ReplyMarkup)
+	}
+	press := func(msgID int64, data string) map[string]any {
+		var ans map[string]any
+		a.Owner(t, http.MethodPost, "/api/v1/chats/"+strconv.FormatInt(bf.ID, 10)+"/messages/"+strconv.FormatInt(msgID, 10)+"/callback", map[string]string{"data": data}, &ans)
+		return ans
+	}
+	var data string
+	var kb struct {
+		InlineKeyboard [][]struct {
+			CallbackData string `json:"callback_data"`
+		} `json:"inline_keyboard"`
+	}
+	_ = json.Unmarshal(list.ReplyMarkup, &kb)
+	data = kb.InlineKeyboard[0][0].CallbackData
+	if ans := press(list.MessageID, data); ans["answered"] != true {
+		t.Fatalf("BotFather did not answer the button: %v", ans)
+	}
+	h = a.History(t, bf.ID)
+	if menu := h[len(h)-1]; !strings.Contains(menu.Text, "@mgr_bot") || !strings.Contains(string(menu.ReplyMarkup), "tok:") {
+		t.Fatalf("bot menu = %q %s", menu.Text, menu.ReplyMarkup)
+	}
+}

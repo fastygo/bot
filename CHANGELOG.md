@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.0 — messenger server
+
+- Messenger: users, private chats, groups, messages, SSE, host-token auth.
+- Telegram-compatible Bot API (see docs/bot-api.md) and BotFather system bot.
+- `bot run` / `bot runner` for one bot server per port; Grok (grok-4.7) + smartycab cabinet.
+- Svelte 5 + UI8Kit web client embedded in the binary.
+- Contract tests (keyboards, callbacks, getUpdates, tokens) and OpenAPI fixtures.
+
+
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the module has no
 tagged releases yet, so everything below is unreleased (0.x). Breaking changes

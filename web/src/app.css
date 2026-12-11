@@ -1,0 +1,12 @@
+/* Theme, tokens and kit CSS come only from the vendored UI8Kit tree (ui8kit/, NOTICE.md). */
+@import "../ui8kit/styles/theme.css";
+@import "../ui8kit/styles/kit.css";
+
+@source "../ui8kit/compose";
+@source "../ui8kit/kit";
+@source "../ui8kit/icons";
+@source "./";
+
+@layer base {
+	html, body, #app { height: 100%; font-family: ui-sans-serif, system-ui, sans-serif; }
+}

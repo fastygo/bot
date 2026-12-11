@@ -1,205 +1,199 @@
-# FastyGo Bot
+# fastygo bot — messenger server
 
-Build Telegram-compatible bots that run **with or without Telegram**.
-`github.com/fastygo/bot` gives you the Telegram Bot API 10.5 contract
-(updates, methods, keyboards, files, webhooks) as plain Go types, an engine
-and router for bot logic, and two interchangeable transports: an in-process
-Bot API hub for your own web app / PWA / Go service, and a reliable Telegram
-client. Write the bot once against the local hub; moving it to Telegram is a
-transport swap, not a rewrite.
+A Telegram-like messenger (private chats, groups, BotFather, bots) that runs on
+your machine, with a Telegram-compatible Bot API (`/bot{token}/{method}`) and a
+first bot: Grok (xAI `grok-4.7`) with the owner's smartycab cabinet.
 
-[Getting started](docs/getting-started.md) ·
-[Architecture](docs/architecture.md) ·
-[Transports](docs/transports.md) ·
-[Changelog](CHANGELOG.md) ·
-[Migration](MIGRATION.md)
+The same module still ships the [library](#library-pkg) (`pkg/botapi`,
+`pkg/local`, `pkg/engine`) for bots that talk to Telegram or to an in-process
+hub. The server below is the new product surface.
 
-## Features
+[Bot API subset](docs/bot-api.md) · [OpenAPI](contracts/openapi.yaml) · [Changelog](CHANGELOG.md)
 
-- **Bot API 10.5 wire format** — `botapi.Update` / `botapi.Method` marshal to
-  the exact JSON Telegram sends and accepts; golden tests use real payloads.
-- **Run without Telegram** — `pkg/local` serves `/bot<token>/<method>`,
-  `getUpdates`, webhooks, file uploads and `getFile`, plus an authenticated
-  browser chat API with SSE. `go-telegram/bot` works against it unchanged.
-- **One router everywhere** — `engine.Router`: commands, callback prefixes,
-  text, regex, inline queries, middleware, fallback.
-- **Production Telegram transport** — long polling or webhooks (secret token,
-  async workers), 429/network retries, polling with exponential backoff, multipart uploads, Telegram rate limits
-  (30/s global, 1/s per chat, 20/min per group), `update_id` dedup,
-  blocked-user tracking (403 / `my_chat_member`), token redaction.
-- **Identity across channels** — internal user ids bound to providers
-  (`local`, `telegram`), `/start <token>` account linking, Mini App `initData`
-  and Login Widget validation.
-- **Multi-channel delivery** — one message to SSE or Telegram with fallback
-  and graceful degradation (Web Push is frozen, opt-in via `-tags webpush`).
-- **Integrations** — HMAC-signed outbound events, inbound `POST /v1/send` with
-  idempotency, Prometheus metrics, `/healthz` and `/readyz`.
-- **Small footprint** — stdlib HTTP and crypto; no globals; every store is an
-  interface with an in-memory default.
+## What you get
 
-## Quickstart
+1. **Messenger** — people, private chats, groups (members, admins), messages
+   (text, reply, edit, delete), SSE live stream, host token → ticket → session
+   cookie (as in smartycab).
+2. **Bot API** — `getMe`, `sendMessage` (inline + reply keyboards,
+   `ReplyKeyboardRemove`), `editMessageText` / `editMessageReplyMarkup`,
+   `answerCallbackQuery`, `deleteMessage`, `setMyCommands` / `getMyCommands`,
+   `getUpdates` long polling, `setWebhook` / `deleteWebhook` / `getWebhookInfo`,
+   updates `message` / `edited_message` / `callback_query` / `inline_query` /
+   `my_chat_member`. See [docs/bot-api.md](docs/bot-api.md).
+3. **BotFather** (system bot id 1) — `/newbot` (username must end in `bot`),
+   `/mybots` with inline management (token, edit, commands, delete),
+   `/setcommands`, `/token`. Tokens are `<id>:<secret>`; only a hash is stored.
+   Same use cases as CLI (`bot botfather …`) and as MCP tools (`bot mcp`).
+4. **Runner** — `bot run --token --port` starts one bot server on its own
+   loopback port; `bot runner start|list|stop|logs` supervises them. Tokens go
+   to the child process's env, never to disk.
+5. **Grok bot** — logic `grok`: private chats and groups (answers on mention or
+   reply), per-chat context, `/start` `/help` `/new` `/model`, inline buttons
+   (Regenerate / Shorter / Continue), reply keyboard, inline mode
+   `@grokky_bot …`, streaming by `editMessageText`, daily limits. Cabinet
+   (when `SMARTYCAB_URL` + `SMARTYCAB_API_TOKEN`): `/state` `/tasks` `/add`
+   `/activity` `/vault`, and read-only tools for the model.
+6. **Web client** — Svelte 5 + UI8Kit, embedded in the binary (chat list, chat
+   view, groups, keyboards, commands menu, inline popup, SSE).
 
-Requires Go 1.25+.
+## Requirements
 
-**Without Telegram (local hub + browser chat):**
+- Go 1.27+
+- Node 22+ (only to rebuild the web client)
+- Optional: `XAI_API_KEY` for Grok; `SMARTYCAB_URL` + `SMARTYCAB_API_TOKEN`
+  (scopes `read,boards:write`) for the cabinet
 
-```bash
-go run ./examples/pwa
-# open http://127.0.0.1:8080
-```
-
-**Same bot on Telegram** (token from [@BotFather](https://t.me/BotFather)):
+## Install and run
 
 ```bash
-BOT_TRANSPORT=telegram TELEGRAM_BOT_TOKEN=<token> go run ./examples/pwa
+git clone https://github.com/fastygo/bot.git && cd bot
+go build -o bin/bot ./cmd/bot
+
+# data dir (SQLite + runner logs); defaults to the OS per-user data dir
+export BOT_DATA_DIR=$PWD/.data
+
+bin/bot token new                 # host token (fbh_…), shown once — acts as the owner
+bin/bot serve                     # http://127.0.0.1:18140
+bin/bot login-url                 # one-time link for the browser
 ```
 
-**Minimal bot in your own code:**
+Open the login-url (or paste the host token on `/`). Talk to **BotFather**:
 
-```go
-r := engine.NewRouter(commands.DefaultCatalog())
-r.Command("start", func(_ context.Context, c *engine.Context) error {
-	c.Reply("Hello!", nil)
-	return nil
-})
-r.Text(func(_ context.Context, c *engine.Context) error {
-	c.Reply("Echo: "+c.Text, nil)
-	return nil
-})
-bot := r.Bot()
-
-// Local: in-process Bot API hub.
-hub := local.NewHub(local.WithBot(local.BotInfo{Token: "100000:local-secret"}))
-src, sender := hub.Transport("100000:local-secret")
-go runtime.New(runtime.Config{Bot: bot, Source: src, Sender: sender}).Run(ctx)
-
-// Telegram: same bot, different transport.
-client, err := telegram.NewClient(os.Getenv("TELEGRAM_BOT_TOKEN"), nil, bot, telegram.Options{})
-if err != nil {
-	log.Fatal(err)
-}
-client.StartPolling(ctx)
+```
+/newbot
+Grok Помощник
+grokky_bot
 ```
 
-See [docs/getting-started.md](docs/getting-started.md) for the full walkthrough.
+The token appears once in the live event (and in `bot botfather newbot`). Start
+the Grok bot on its own port:
 
-## Architecture
+```bash
+export XAI_API_KEY=…              # never print or commit; env:XAI_API_KEY
+export SMARTYCAB_URL=http://127.0.0.1:18130
+export SMARTYCAB_API_TOKEN=sca_…  # smartycab token api new --scopes read,boards:write
 
-```mermaid
-flowchart LR
-  subgraph shells [Clients]
-    PWA["Browser / PWA"]
-    APP["Go app or any Bot API client"]
-    TG["Telegram users"]
-  end
-  subgraph transports [Transports]
-    LOCAL["pkg/local Hub<br/>Bot API + chat/SSE"]
-    TGC["pkg/telegram<br/>API + Client"]
-  end
-  subgraph core [Shared core]
-    IF["core.UpdateSource / core.Sender"]
-    RT["pkg/runtime + pkg/reliability"]
-    ENG["engine.Router"]
-    API["pkg/botapi (Bot API 10.5)"]
-  end
-  PWA --> LOCAL
-  APP --> LOCAL
-  TG --> TGC
-  LOCAL --> IF
-  TGC --> IF
-  IF --> RT --> ENG
-  ENG -- "[]botapi.Method" --> RT
-  API -.- IF
+bin/bot run --logic grok --port 18141 --token '<id>:<secret>'
+# or, with the messenger already serving:
+bin/bot runner start --name grok --logic grok --port 18141 --token '<id>:<secret>'
 ```
 
-Details: [docs/architecture.md](docs/architecture.md).
+Then open a private chat with `@grokky_bot` in the web client (or send via the
+client API) and type `/start`.
 
-## Packages
+### Ports
 
-| Package | Purpose |
+| Process | Default |
 | --- | --- |
-| [`pkg/botapi`](pkg/botapi) | Bot API 10.5 types, methods, reply markup, `InputFile`, response envelope |
-| [`pkg/core`](pkg/core) | `UpdateSource` and `Sender` transport interfaces, `Pump` |
-| [`pkg/engine`](pkg/engine) | Handler `Context`, middleware, `Router` |
-| [`pkg/commands`](pkg/commands) | Portable command catalog and help text |
-| [`pkg/runtime`](pkg/runtime) | Wires source, sender, reliability and optional sync gate |
-| [`pkg/reliability`](pkg/reliability) | Dedup, priority send queue, inactive recipients, rate-limit policies |
-| [`pkg/local`](pkg/local) | In-process Bot API hub and authenticated web chat (SSE) |
-| [`pkg/telegram`](pkg/telegram) | Telegram HTTP client, polling/webhook session, rate policy, deep links |
-| [`pkg/identity`](pkg/identity) | Internal user ids, local chat id range, HMAC sessions |
-| [`pkg/link`](pkg/link) | Provider bindings and one-time `/start` link tokens |
-| [`pkg/webapp`](pkg/webapp) | Mini App `initData` and Login Widget validation, middleware |
-| [`pkg/delivery`](pkg/delivery) | Channel-agnostic delivery: SSE, Telegram (Web Push frozen, `-tags webpush`) |
-| [`pkg/events`](pkg/events) | Signed outbound integration webhooks |
-| [`pkg/sendapi`](pkg/sendapi) | Inbound `POST /v1/send` (HMAC or bearer, idempotency) |
-| [`pkg/httpsig`](pkg/httpsig) | HMAC-SHA256 request signing |
-| [`pkg/metrics`](pkg/metrics) | Prometheus text metrics, `/healthz`, `/readyz` |
-| [`pkg/httpsvc`](pkg/httpsvc) | One mux for health, metrics, send API and SSE |
-| [`pkg/records`](pkg/records) | `RecordStore` port: memory, SQLite, Postgres |
-| [`pkg/syncgate`](pkg/syncgate) | Optional "no session until synced" gate |
-| [`pkg/adapter`](pkg/adapter) | Named, sync-gated boundary into the engine |
-| [`pkg/privacy`](pkg/privacy) | Admin visibility modes |
-| [`pkg/templatepack`](pkg/templatepack) | Bot template manifests (`bot.json`) |
-| [`pkg/envelope`](pkg/envelope), [`pkg/runner`](pkg/runner) | Experimental blind ciphertext sync |
-| [`pkg/clock`](pkg/clock) | Real and fake clocks for tests |
-| [`panel`](panel) | Admin panel descriptors via `github.com/fastygo/panel` |
+| Messenger (`bot serve`) | `127.0.0.1:18140` (`SERVER_PORT`) |
+| First bot server | `18141` and up (one port per bot) |
 
-## Configuration
+Loopback only. Extra Host headers: `BOT_ALLOWED_HOSTS=example.local`.
 
-The library takes configuration as Go values; it reads no environment
-variables. The examples use:
+### CLI
 
-| Variable | Used by | Default | Meaning |
-| --- | --- | --- | --- |
-| `BOT_TRANSPORT` | `examples/pwa` | `local` | `local` or `telegram` |
-| `BOT_TOKEN` | `examples/pwa` | `100000:local-pwa-demo` | Local hub token, `<digits>:<secret>` |
-| `LOCAL_ADDR` | `examples/pwa` | `127.0.0.1:8080` | HTTP listen address |
-| `SESSION_SECRET` | `examples/pwa` | random per start | HMAC key for chat sessions (set it to keep sessions across restarts) |
-| `TELEGRAM_BOT_TOKEN` | `examples/pwa` | — | Required with `BOT_TRANSPORT=telegram` |
+```text
+bot token new                        # owner host token, printed once (revokes the old one)
+bot login-url [--user <username>]
+bot user add <username> [name] | bot user list
+bot botfather newbot <name> <username>
+bot botfather list | token <username> | setname|setdescription|setabout <username> <text>
+bot botfather setcommands <username>   # stdin: "cmd - description" lines
+bot botfather delete <username>
+bot run --logic grok|echo --port 18141 [--token] [--mode webhook|poll] [--api]
+bot runner start|list|stop <name>|logs <name>
+bot mcp                              # stdio JSON-RPC MCP (BotFather + messenger tools)
+bot health [--url]
+```
 
-Key Go options: `telegram.Options` (webhook secret, async webhook/queue,
-allowed updates, pipeline, metrics, events), `runtime.Config`,
-`local.BotInfo`, `sendapi.Config`, `events.WebhookConfig`.
+### Client API (Bearer host token or session cookie)
+
+See [contracts/openapi.yaml](contracts/openapi.yaml). Highlights:
+
+- `POST /api/v1/chats/private` `{username}` · `POST /api/v1/chats/group`
+- `POST /api/v1/chats/{id}/messages` · `…/callback` · `POST /api/v1/inline`
+- `GET /api/v1/events` (SSE)
+- `POST /api/v1/bots` · `…/token` · `DELETE /api/v1/bots/{username}`
+- `POST /api/v1/runners` (owner) — starts `bot run` as a child
+
+### Grok + cabinet
+
+| Env | Purpose |
+| --- | --- |
+| `XAI_API_KEY` | xAI key (OpenAI-compatible `https://api.x.ai/v1`). Never logged. |
+| `SMARTYCAB_URL` | Base URL of a running smartycab (`http://127.0.0.1:18130`). |
+| `SMARTYCAB_API_TOKEN` | API token with scopes `read,boards:write`. Never logged. |
+
+Endpoints used: `GET /api/v1/state`, `GET|POST /api/v1/cards`,
+`POST /api/v1/cards/{id}/move`, `GET /api/v1/activity`, `GET /api/v1/vault`
+(status only — values are never returned by smartycab). Without the env pair
+every cabinet command answers «Кабинет ещё не подключён».
+
+The secret ref `env:XAI_API_KEY` is resolved by the runner; `vault:…` waits for
+smartycab to expose secret values to scoped callers.
+
+### Web client
+
+Built into `internal/webui/app` (already committed). Rebuild after UI changes:
+
+```bash
+make web          # npm ci && npm run build in web/
+make web-dev      # Vite on :5174, proxies to BOT_URL (default :18140)
+```
+
+UI8Kit is vendored from [buildytech/chat](https://github.com/buildytech/chat)
+`registry/svelte/src` (see `web/ui8kit/NOTICE.md`). Refresh:
+`web/scripts/vendor-ui8kit.sh /path/to/chat`.
+
+### Smartycab integration
+
+Point a cabinet nav item at the messenger with `SMARTYCAB_BOTS_URL` (e.g.
+`http://127.0.0.1:18140`). The messenger does not call into smartycab's UI; the
+Grok bot calls its HTTP API when configured (above). A small nav link in
+smartycab itself is optional and is documented there when added.
+
+## Develop
+
+```bash
+make build && make test && make race
+make lint                 # gofmt, vet, staticcheck
+go test ./tests/contract  # Bot API + openapi fixtures
+```
+
+Contract: `contracts/openapi.yaml` is the source of truth for the client API;
+`tests/contract` checks every operation is served and every fixture matches the
+response schema. Pure packages (`internal/messenger`, `internal/grokbot`,
+`internal/botfather`, `internal/xai`, `internal/cabinet`, `pkg`) must not import
+`go.laravel.com` (architecture test).
 
 ## Security
 
-- Never log bot tokens, webhook secrets, session keys or VAPID private keys;
-  `telegram.Redact` strips tokens from error text.
-- Set `telegram.Options.WebhookSecretToken`; requests without the matching
-  `X-Telegram-Bot-Api-Secret-Token` get `401`.
-- Web chat and SSE trust only the session cookie or `Authorization: Bearer`;
-  `?user=` and `X-User-ID` are ignored.
-- Local chat ids live in `[2^52, 2^53)` and are never treated as Telegram ids.
-- Validate Mini App data server-side with `webapp.ValidateInitData`.
+- Host token and bot tokens are shown only when issued; bot tokens are stored
+  as a hash. BotFather's stored message has the token redacted; the live SSE
+  event carries it once.
+- Logs redact bot tokens (request paths like `/bot{token}/getMe` included).
+- Secrets never appear in JSON responses (`Cache-Control: no-store` on answers
+  that ever carried a token).
+- Same-origin middleware on state-changing cookie routes; TrustHosts defaults
+  to loopback.
+- Webhooks: HTTPS, or HTTP only to loopback.
 
-More: [docs/security.md](docs/security.md).
+## Library (`pkg`)
 
-## Documentation
-
-- [Getting started](docs/getting-started.md)
-- [Architecture](docs/architecture.md)
-- [Transports: local vs Telegram, migration path](docs/transports.md)
-- [Identity and account linking](docs/identity.md)
-- [Reliability](docs/reliability.md)
-- [Integrations: delivery, send API, events, metrics](docs/integrations.md)
-- [Data: records, templates, privacy](docs/data.md)
-- [Security](docs/security.md)
-- [Architecture decisions](docs/adr)
-- [Roadmap](docs/roadmap.md)
-- [Contributing](CONTRIBUTING.md)
-
-## Development
-
-```bash
-make test      # go test ./...
-make race      # go test -race ./...
-make lint      # go vet + staticcheck
-```
-
-Dependencies are pinned in `go.mod` (`panel` uses
-`github.com/fastygo/panel` v0.2.0); a fresh clone builds without sibling
-checkouts.
+`pkg/botapi` (Bot API 10.5 types), `pkg/local` (in-process hub), `pkg/engine`
+(router), and the rest of the previous library surface stay in this module for
+bots that talk to Telegram. See `docs/getting-started.md` and `examples/`.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT. UI8Kit tree: Apache-2.0 (vendored; see `web/ui8kit/NOTICE.md`).
+
+## Next (hook points)
+
+- `/page <description>` (Grok drafts a page and saves it to the cabinet): add
+  `cabinet.Client.CreatePage` once smartycab exposes `/api/v1/pages`, and a
+  `page` case in `grokbot.(*Bot).onCommand` next to `add`. Not wired yet:
+  smartycab has no pages endpoint (checked 12.12.2026).
+- A real Telegram bot: the Grok logic only needs the Bot API, so
+  `bot run --api https://api.telegram.org` is the intended path (untested).

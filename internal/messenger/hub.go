@@ -94,10 +94,14 @@ func (h *Hub) WakeChan(botID int64) <-chan struct{} {
 }
 
 // Expect registers a wait for an answer to id (callback query or inline query). Register before the update is sent.
-func (h *Hub) Expect(id string) {
+// The returned channel is what Await reads, so an answer that comes before Await (a system bot answers synchronously,
+// a fast bot within microseconds) is not lost.
+func (h *Hub) Expect(id string) <-chan json.RawMessage {
+	ch := make(chan json.RawMessage, 1)
 	h.mu.Lock()
-	h.answers[id] = make(chan json.RawMessage, 1)
+	h.answers[id] = ch
 	h.mu.Unlock()
+	return ch
 }
 
 // Answer delivers an answer; false when nobody waits for id (unknown or expired query).
@@ -114,14 +118,8 @@ func (h *Hub) Answer(id string, v json.RawMessage) bool {
 	return ok
 }
 
-// Await waits for the answer to id until timeout or ctx ends.
-func (h *Hub) Await(ctx context.Context, id string, timeout time.Duration) (json.RawMessage, bool) {
-	h.mu.Lock()
-	ch, ok := h.answers[id]
-	h.mu.Unlock()
-	if !ok {
-		return nil, false
-	}
+// Await waits on ch (from Expect(id)) until timeout or ctx ends.
+func (h *Hub) Await(ctx context.Context, id string, ch <-chan json.RawMessage, timeout time.Duration) (json.RawMessage, bool) {
 	t := time.NewTimer(timeout)
 	defer t.Stop()
 	select {
