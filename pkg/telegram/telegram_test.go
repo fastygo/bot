@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/reliability"
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/syncgate"
 	tgbot "github.com/go-telegram/bot"
@@ -587,4 +588,67 @@ func containsAll(got []string, want ...string) bool {
 		}
 	}
 	return true
+}
+
+
+func TestDeepLinkAndOnStart(t *testing.T) {
+	link := DeepLink("example_bot", "abc")
+	if link != "https://t.me/example_bot?start=abc" {
+		t.Fatalf("%s", link)
+	}
+	payload, ok := OnStart("/start abc")
+	if !ok || payload != "abc" {
+		t.Fatalf("%q %v", payload, ok)
+	}
+	if _, ok := OnStart("/help"); ok {
+		t.Fatal("help is not start")
+	}
+}
+
+func TestForbiddenAndChatMember(t *testing.T) {
+	store := reliability.NewInactiveStore()
+	MapAPIError(store, &botapi.APIError{Code: 403, Description: "Forbidden: bot was blocked by the user"}, 42)
+	if !store.IsInactive(42) {
+		t.Fatal("403 should mark inactive")
+	}
+	MapMyChatMember(store, botapi.Update{MyChatMember: &botapi.ChatMemberUpdated{
+		Chat:          botapi.Chat{ID: 42},
+		NewChatMember: botapi.ChatMember{Status: botapi.ChatMemberStatusMember},
+	}})
+	if store.IsInactive(42) {
+		t.Fatal("member should clear")
+	}
+	MapMyChatMember(store, botapi.Update{MyChatMember: &botapi.ChatMemberUpdated{
+		Chat:          botapi.Chat{ID: 42},
+		NewChatMember: botapi.ChatMember{Status: botapi.ChatMemberStatusKicked},
+	}})
+	if !store.IsInactive(42) {
+		t.Fatal("kicked")
+	}
+}
+
+func TestAPIDoAgainstFakeAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bot123:secret/sendMessage" {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		var p botapi.SendMessage
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		msg := botapi.Message{MessageID: 1, Date: 1700000000, Chat: botapi.Chat{ID: p.ChatID.Int64(), Type: "private"}, Text: p.Text}
+		_ = json.NewEncoder(w).Encode(botapi.OKResult(msg))
+	}))
+	defer srv.Close()
+
+	c, err := NewAPI("123:secret", WithServerURL(srv.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := c.Do(context.Background(), &botapi.SendMessage{ChatID: botapi.NewChatID(9), Text: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg botapi.Message
+	if err := json.Unmarshal(raw, &msg); err != nil || msg.Text != "hi" {
+		t.Fatalf("%v %+v", err, msg)
+	}
 }
