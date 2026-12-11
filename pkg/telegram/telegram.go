@@ -3,9 +3,8 @@ package telegram
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"net/http"
+	"strings"
 	"time"
 
 	coreadapter "github.com/fastygo/bot/pkg/adapter"
@@ -16,6 +15,53 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
+// DefaultWorkers is the worker count used when Options.Workers is unset.
+// Several workers let polling handle updates concurrently under
+// WithNotAsyncHandlers, and reduce 503s if a caller uses StartWebhook.
+const DefaultWorkers = 4
+
+// Options configures polling, webhook verification, and test doubles.
+type Options struct {
+	// AllowedUpdates is sent to getUpdates. nil uses DefaultAllowedUpdates.
+	// A non-nil empty slice omits the filter so Telegram uses its own default.
+	AllowedUpdates []string
+	// WebhookSecretToken is the expected X-Telegram-Bot-Api-Secret-Token value.
+	// An empty token disables the check.
+	WebhookSecretToken string
+	// Workers is the go-telegram/bot worker count. Zero means DefaultWorkers.
+	Workers int
+	// SkipGetMe skips the New-time getMe call (tests and setWebhook helpers).
+	SkipGetMe bool
+	// ServerURL overrides the Bot API base URL (httptest servers).
+	ServerURL string
+	// HTTPClient overrides the Bot API HTTP client.
+	HTTPClient tgbot.HttpClient
+}
+
+// DefaultAllowedUpdates are the update types this wrapper maps into botapi.
+func DefaultAllowedUpdates() []string {
+	return []string{
+		models.AllowedUpdateMessage,
+		models.AllowedUpdateCallbackQuery,
+		models.AllowedUpdateInlineQuery,
+		models.AllowedUpdateChosenInlineResult,
+	}
+}
+
+func (o Options) workers() int {
+	if o.Workers > 0 {
+		return o.Workers
+	}
+	return DefaultWorkers
+}
+
+func (o Options) allowedUpdates() tgbot.AllowedUpdates {
+	if o.AllowedUpdates == nil {
+		return DefaultAllowedUpdates()
+	}
+	return append([]string(nil), o.AllowedUpdates...)
+}
+
 // MapUpdate converts a Telegram update without exposing transport types to the engine.
 func MapUpdate(update *models.Update) botapi.Update {
 	if update == nil {
@@ -24,10 +70,12 @@ func MapUpdate(update *models.Update) botapi.Update {
 	out := botapi.Update{UpdateID: update.ID, Message: mapMessage(update.Message)}
 	if query := update.CallbackQuery; query != nil {
 		out.CallbackQuery = &botapi.CallbackQuery{
-			ID:      query.ID,
-			From:    mapUser(query.From),
-			Data:    query.Data,
-			Message: mapMaybeInaccessibleMessage(query.Message),
+			ID:              query.ID,
+			From:            mapUser(query.From),
+			Data:            query.Data,
+			InlineMessageID: query.InlineMessageID,
+			ChatInstance:    query.ChatInstance,
+			Message:         mapMaybeInaccessibleMessage(query.Message),
 		}
 	}
 	if query := update.InlineQuery; query != nil {
@@ -37,6 +85,14 @@ func MapUpdate(update *models.Update) botapi.Update {
 			Query:    query.Query,
 			Offset:   query.Offset,
 			ChatType: query.ChatType,
+		}
+	}
+	if chosen := update.ChosenInlineResult; chosen != nil {
+		out.ChosenInlineResult = &botapi.ChosenInlineResult{
+			ResultID:        chosen.ResultID,
+			From:            mapUser(chosen.From),
+			InlineMessageID: chosen.InlineMessageID,
+			Query:           chosen.Query,
 		}
 	}
 	return out
@@ -54,19 +110,34 @@ func mapMessage(message *models.Message) *botapi.Message {
 		return nil
 	}
 	return &botapi.Message{
-		MessageID: int64(message.ID),
-		Date:      time.Unix(int64(message.Date), 0),
-		Chat:      mapChat(message.Chat),
-		From:      mapUserPtr(message.From),
-		Text:      message.Text,
+		MessageID:       int64(message.ID),
+		Date:            time.Unix(int64(message.Date), 0),
+		Chat:            mapChat(message.Chat),
+		From:            mapUserPtr(message.From),
+		Text:            message.Text,
+		Caption:         message.Caption,
+		Entities:        mapEntities(message.Entities),
+		CaptionEntities: mapEntities(message.CaptionEntities),
+		Photo:           mapPhotoSizes(message.Photo),
+		Document:        mapDocument(message.Document),
+		Video:           mapVideo(message.Video),
+		Audio:           mapAudio(message.Audio),
+		Voice:           mapVoice(message.Voice),
 	}
 }
 
 func mapMaybeInaccessibleMessage(message models.MaybeInaccessibleMessage) *botapi.Message {
-	if message.Message == nil {
-		return nil
+	if message.Message != nil {
+		return mapMessage(message.Message)
 	}
-	return mapMessage(message.Message)
+	if inac := message.InaccessibleMessage; inac != nil {
+		return &botapi.Message{
+			MessageID: int64(inac.MessageID),
+			Date:      time.Unix(int64(inac.Date), 0),
+			Chat:      mapChat(inac.Chat),
+		}
+	}
+	return nil
 }
 
 func mapChat(chat models.Chat) botapi.Chat {
@@ -92,92 +163,96 @@ func mapUser(user models.User) botapi.User {
 	}
 }
 
-// ApplyOutgoing performs the corresponding Telegram API calls for portable replies.
-func ApplyOutgoing(ctx context.Context, bot *tgbot.Bot, outgoing []botapi.OutgoingMessage) error {
-	for _, out := range outgoing {
-		kind := out.Kind
-		if kind == "" {
-			kind = botapi.OutgoingMessageKind
-		}
-		switch kind {
-		case botapi.OutgoingMessageKind:
-			if _, err := bot.SendMessage(ctx, &tgbot.SendMessageParams{
-				ChatID:      int64(out.ChatID),
-				Text:        out.Text,
-				ReplyMarkup: mapReplyMarkup(out.ReplyMarkup),
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingAnswerCallbackKind:
-			if _, err := bot.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
-				CallbackQueryID: out.CallbackQueryID,
-				Text:            out.Text,
-				ShowAlert:       out.ShowAlert,
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingEditMessageKind:
-			if _, err := bot.EditMessageText(ctx, &tgbot.EditMessageTextParams{
-				ChatID:      int64(out.ChatID),
-				MessageID:   int(out.MessageID),
-				Text:        out.Text,
-				ReplyMarkup: mapReplyMarkup(out.ReplyMarkup),
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingChatActionKind:
-			if _, err := bot.SendChatAction(ctx, &tgbot.SendChatActionParams{
-				ChatID: int64(out.ChatID),
-				Action: models.ChatAction(out.ChatAction),
-			}); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("telegram: unsupported outgoing kind %q", kind)
-		}
-	}
-	return nil
-}
-
-func mapReplyMarkup(markup *botapi.ReplyMarkup) models.ReplyMarkup {
-	if markup == nil {
+func mapEntities(entities []models.MessageEntity) []botapi.MessageEntity {
+	if len(entities) == 0 {
 		return nil
 	}
-	if len(markup.InlineKeyboard) > 0 {
-		rows := make([][]models.InlineKeyboardButton, len(markup.InlineKeyboard))
-		for i, row := range markup.InlineKeyboard {
-			rows[i] = make([]models.InlineKeyboardButton, len(row))
-			for j, button := range row {
-				rows[i][j] = models.InlineKeyboardButton{
-					Text:         button.Text,
-					CallbackData: button.CallbackData,
-					URL:          button.URL,
-				}
-				if button.WebApp != nil {
-					rows[i][j].WebApp = &models.WebAppInfo{URL: button.WebApp.URL}
-				}
-			}
-		}
-		return &models.InlineKeyboardMarkup{InlineKeyboard: rows}
-	}
-	if len(markup.Keyboard) > 0 {
-		rows := make([][]models.KeyboardButton, len(markup.Keyboard))
-		for i, row := range markup.Keyboard {
-			rows[i] = make([]models.KeyboardButton, len(row))
-			for j, button := range row {
-				rows[i][j] = models.KeyboardButton{Text: button.Text}
-				if button.WebApp != nil {
-					rows[i][j].WebApp = &models.WebAppInfo{URL: button.WebApp.URL}
-				}
-			}
-		}
-		return &models.ReplyKeyboardMarkup{
-			Keyboard:        rows,
-			ResizeKeyboard:  markup.ResizeKeyboard,
-			OneTimeKeyboard: markup.OneTime,
+	out := make([]botapi.MessageEntity, len(entities))
+	for i, entity := range entities {
+		out[i] = botapi.MessageEntity{
+			Type:          string(entity.Type),
+			Offset:        entity.Offset,
+			Length:        entity.Length,
+			URL:           entity.URL,
+			User:          mapUserPtr(entity.User),
+			Language:      entity.Language,
+			CustomEmojiID: entity.CustomEmojiID,
 		}
 	}
-	return nil
+	return out
+}
+
+func mapPhotoSizes(photos []models.PhotoSize) []botapi.PhotoSize {
+	if len(photos) == 0 {
+		return nil
+	}
+	out := make([]botapi.PhotoSize, len(photos))
+	for i, photo := range photos {
+		out[i] = botapi.PhotoSize{
+			FileID:       photo.FileID,
+			FileUniqueID: photo.FileUniqueID,
+			Width:        photo.Width,
+			Height:       photo.Height,
+			FileSize:     int64(photo.FileSize),
+		}
+	}
+	return out
+}
+
+func mapDocument(doc *models.Document) *botapi.Document {
+	if doc == nil {
+		return nil
+	}
+	return &botapi.Document{
+		FileID:       doc.FileID,
+		FileUniqueID: doc.FileUniqueID,
+		FileName:     doc.FileName,
+		MimeType:     doc.MimeType,
+		FileSize:     doc.FileSize,
+	}
+}
+
+func mapVideo(video *models.Video) *botapi.Video {
+	if video == nil {
+		return nil
+	}
+	return &botapi.Video{
+		FileID:       video.FileID,
+		FileUniqueID: video.FileUniqueID,
+		Width:        video.Width,
+		Height:       video.Height,
+		Duration:     video.Duration,
+		MimeType:     video.MimeType,
+		FileSize:     video.FileSize,
+	}
+}
+
+func mapAudio(audio *models.Audio) *botapi.Audio {
+	if audio == nil {
+		return nil
+	}
+	return &botapi.Audio{
+		FileID:       audio.FileID,
+		FileUniqueID: audio.FileUniqueID,
+		Duration:     audio.Duration,
+		Performer:    audio.Performer,
+		Title:        audio.Title,
+		MimeType:     audio.MimeType,
+		FileSize:     audio.FileSize,
+	}
+}
+
+func mapVoice(voice *models.Voice) *botapi.Voice {
+	if voice == nil {
+		return nil
+	}
+	return &botapi.Voice{
+		FileID:       voice.FileID,
+		FileUniqueID: voice.FileUniqueID,
+		Duration:     voice.Duration,
+		MimeType:     voice.MimeType,
+		FileSize:     voice.FileSize,
+	}
 }
 
 // Transport applies the sync-before-session boundary before invoking the engine.
@@ -200,34 +275,88 @@ func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.
 }
 
 func (t *Transport) handler(ctx context.Context, bot *tgbot.Bot, update *models.Update) {
+	if update == nil {
+		slog.Error("telegram update", "error", "nil update")
+		return
+	}
 	if err := t.Process(ctx, bot, update); err != nil {
+		if ctx.Err() != nil {
+			slog.Info("telegram update canceled", "update_id", update.ID)
+			return
+		}
 		slog.Error("telegram update", "error", err, "update_id", update.ID)
 	}
 }
 
-func newBot(token string, transport *Transport) (*tgbot.Bot, error) {
-	return tgbot.New(token,
+func newBot(token string, transport *Transport, opts Options) (*tgbot.Bot, error) {
+	options := []tgbot.Option{
 		tgbot.WithNotAsyncHandlers(),
+		tgbot.WithWorkers(opts.workers()),
+		tgbot.WithErrorsHandler(func(err error) {
+			if err == nil {
+				return
+			}
+			slog.Error("telegram library", "error", redactToken(err.Error(), token))
+		}),
 		tgbot.WithDefaultHandler(transport.handler),
-	)
+	}
+	if allowed := opts.allowedUpdates(); len(allowed) > 0 {
+		options = append(options, tgbot.WithAllowedUpdates(allowed))
+	}
+	if opts.WebhookSecretToken != "" {
+		options = append(options, tgbot.WithWebhookSecretToken(opts.WebhookSecretToken))
+	}
+	if opts.SkipGetMe {
+		options = append(options, tgbot.WithSkipGetMe())
+	}
+	if opts.ServerURL != "" {
+		options = append(options, tgbot.WithServerURL(opts.ServerURL))
+	}
+	if opts.HTTPClient != nil {
+		options = append(options, tgbot.WithHTTPClient(time.Minute, opts.HTTPClient))
+	}
+	return tgbot.New(token, options...)
+}
+
+func redactToken(msg, token string) string {
+	if token == "" || !strings.Contains(msg, token) {
+		return msg
+	}
+	return strings.ReplaceAll(msg, token, "***")
+}
+
+// Client is a Telegram Bot API session bound to the shared engine.
+type Client struct {
+	bot  *tgbot.Bot
+	opts Options
+}
+
+// NewClient creates a Bot API client. The bot token is not logged.
+func NewClient(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Options) (*Client, error) {
+	bot, err := newBot(token, New(gate, engineBot), opts)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{bot: bot, opts: opts}, nil
+}
+
+// StartPolling starts Telegram long polling and returns when ctx is canceled.
+// Start waits for in-flight handlers (go-telegram/bot v1.30+).
+func (c *Client) StartPolling(ctx context.Context) {
+	c.bot.Start(ctx)
 }
 
 // RunPolling starts Telegram long polling and returns when ctx is canceled.
 func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot) error {
-	transport := New(gate, engineBot)
-	bot, err := newBot(token, transport)
+	return RunPollingWithOptions(ctx, token, gate, engineBot, Options{})
+}
+
+// RunPollingWithOptions is RunPolling with explicit transport options.
+func RunPollingWithOptions(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Options) error {
+	client, err := NewClient(token, gate, engineBot, opts)
 	if err != nil {
 		return err
 	}
-	bot.Start(ctx)
+	client.StartPolling(ctx)
 	return nil
-}
-
-// WebhookHandler creates a Telegram webhook handler backed by the shared engine.
-func WebhookHandler(token string, gate *syncgate.Gate, engineBot *engine.Bot) (http.Handler, error) {
-	bot, err := newBot(token, New(gate, engineBot))
-	if err != nil {
-		return nil, err
-	}
-	return bot.WebhookHandler(), nil
 }
