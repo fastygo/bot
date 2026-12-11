@@ -122,7 +122,7 @@ vapid, _ := delivery.GenerateVAPIDKeys("mailto:ops@example.com")
 push := delivery.NewMemoryPushStore()
 router := delivery.NewRouter(
     sse,
-    &delivery.TelegramChannel{SendTo: /* client.SendOutgoing */, Identity: ident, Active: func(id int64) bool {
+    &delivery.TelegramChannel{SendTo: client, Identity: ident, Active: func(id int64) bool {
         r, ok := rec.Get(id)
         return !ok || r.Status == telegram.RecipientActive
     }},

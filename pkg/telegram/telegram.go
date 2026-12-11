@@ -582,8 +582,8 @@ func (c *Client) EnqueueBroadcast(ctx context.Context, msgs []botapi.OutgoingMes
 	return c.queue.Submit(ctx, PriorityBroadcast, chatIDOf(msgs), ChatPrivate, msgs)
 }
 
-// SendOutgoing implements delivery.TelegramSender (interactive priority when queued).
-func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+// Send implements delivery.TelegramSender (interactive priority when queued).
+func (c *Client) Send(ctx context.Context, msgs []botapi.OutgoingMessage) error {
 	if c.queue == nil {
 		return c.transport.apply(ctx, c.bot, msgs)
 	}
@@ -595,6 +595,11 @@ func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage
 		}
 	}
 	return c.queue.Submit(ctx, PriorityInteractive, id, kind, msgs)
+}
+
+// SendOutgoing is an alias for Send.
+func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+	return c.Send(ctx, msgs)
 }
 
 // Bot exposes the underlying go-telegram client for advanced callers.

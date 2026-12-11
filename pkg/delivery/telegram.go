@@ -8,7 +8,7 @@ import (
 	"github.com/fastygo/bot/pkg/link"
 )
 
-// TelegramSender is implemented by telegram.Client.EnqueueBroadcast / ApplyOutgoing wrappers.
+// TelegramSender is implemented by telegram.Client.Send (and SendOutgoing).
 type TelegramSender interface {
 	Send(ctx context.Context, msgs []botapi.OutgoingMessage) error
 }
