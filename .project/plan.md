@@ -16,11 +16,13 @@
 ## Phase 3 — Webhooks
 
 - [x] Provide a webhook handler constructor.
-- [ ] Add webhook secret-token configuration and deployment examples.
+- [x] Add webhook secret-token configuration and deployment examples.
 
 ## Phase 4 — Web Apps
 
-- [ ] Verify Telegram Web App data.
+- [x] Verify Telegram Web App data (`pkg/webapp`).
+- [x] `web_app` keyboard helpers and `setChatMenuButton`.
+- [x] Account linking via `t.me/<bot>?start=` tokens (`pkg/link`).
 - [ ] Define equivalent PWA and BuildY Mini App contracts.
 
 ## Phase 6 — Data ports (stability first)

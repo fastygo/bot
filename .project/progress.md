@@ -30,8 +30,12 @@
 - [x] Text messages, callback queries, and keyboards.
 - [x] Portable command catalog and registry.
 - [x] Incoming media contract stubs.
-- [ ] Telegram media mapping and outgoing media actions.
-- [ ] Web App verification and Mini Apps parity.
+- [x] Telegram media mapping and outgoing media actions.
+- [x] Web App verification and Mini Apps parity (`pkg/webapp`, `pkg/link`).
+- [x] Outbound reliability: send queue, Telegram rate limits, update_id dedup,
+      async webhook workers, my_chat_member / 403 inactive recipients.
+- [x] Multi-channel delivery envelope (`pkg/delivery`: Telegram, Web Push, SSE).
+- [x] Integration webhooks, inbound send API, metrics, health endpoints.
 - [ ] Payments and extended Bot API methods.
 
 ## Log
@@ -45,3 +49,7 @@
   collection (`/note`, `/notes`) on PWA/Telegram/support engines.
 - 2026-08-04: Added `postgres` RecordStore driver (`bot_records` JSONB);
   opt-in via `BOTAPP_RECORDS_DRIVER=postgres` + DSN / `DATABASE_URL`.
+- 2026-12-11: Opt-in reliability (queue, rate limit, dedup, webhook workers,
+  recipient status), Mini App / Login Widget validation, account linking,
+  multi-channel delivery (Telegram / Web Push VAPID / SSE), signed integration
+  webhooks, inbound send API, Prometheus text metrics, `/healthz` `/readyz`.

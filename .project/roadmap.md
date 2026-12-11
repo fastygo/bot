@@ -26,6 +26,9 @@ reactions, and the corresponding Telegram Bot API adapter calls.
 Support `web_app` buttons, verified Telegram Web App data, and equivalent PWA
 and BuildY surfaces without embedding Telegram business logic in the core.
 
+`pkg/webapp` validates Mini App `initData` (HMAC-SHA256 / third-party Ed25519)
+and the Login Widget hash. `pkg/link` issues one-time start-param tokens.
+
 ## Phase 5 — Commerce and advanced Bot API
 
 Add payments, shipping, polls, business messages, moderation, and remaining
