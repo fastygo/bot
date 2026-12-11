@@ -23,58 +23,36 @@ jobs:
         go: [go.mod, stable]
     steps:
       - uses: actions/checkout@v7
-        with:
-          path: bot
-
-      # panel/ uses `replace github.com/fastygo/panel => ../@Panel`.
-      # fastygo/panel is public, so no token is needed. If it ever becomes
-      # private, add a PANEL_TOKEN secret (read access) and pass it here as
-      # `token: ${{ secrets.PANEL_TOKEN }}`.
-      - uses: actions/checkout@v7
-        with:
-          repository: fastygo/panel
-          path: '@Panel'
 
       - uses: actions/setup-go@v7
         with:
-          go-version-file: ${{ matrix.go == 'go.mod' && 'bot/go.mod' || '' }}
+          go-version-file: ${{ matrix.go == 'go.mod' && 'go.mod' || '' }}
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
-          cache-dependency-path: bot/go.sum
 
       - name: Build
-        working-directory: bot
         run: go build ./...
 
       - name: Vet
-        working-directory: bot
         run: go vet ./...
 
       - name: Test
-        working-directory: bot
         run: go test ./...
 
       - name: Race
-        working-directory: bot
         run: go test -race ./...
 
       - name: Web Push (frozen, -tags webpush)
-        working-directory: bot
         run: make test-webpush
+
+      - name: go.mod is tidy
+        run: go mod tidy -diff
 
   lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          path: bot
-      - uses: actions/checkout@v7
-        with:
-          repository: fastygo/panel
-          path: '@Panel'
       - uses: actions/setup-go@v7
         with:
           go-version: stable
-          cache-dependency-path: bot/go.sum
       - name: gofmt, vet, staticcheck
-        working-directory: bot
         run: make lint

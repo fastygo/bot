@@ -62,6 +62,8 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 - `core.Pump` no longer returns on the first `Updates` error: transient
   errors are retried, fatal ones (401/404/webhook 409) are returned.
   `telegram.RunPolling` now returns that fatal error.
+- `github.com/fastygo/panel` is pinned to v0.2.0; the local
+  `replace => ../@Panel` is gone, so a fresh clone builds on its own.
 - `syncgate` is optional (a nil gate allows sessions) and mutex-protected.
 - Long polling requests `my_chat_member` and `chat_member` by default.
 - Web Push uses `crypto/ecdh` instead of deprecated `crypto/elliptic` APIs.

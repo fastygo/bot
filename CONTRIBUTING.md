@@ -12,13 +12,13 @@
 
 ## Setup
 
-Go 1.25+ (see `go.mod`). The `panel` package needs `github.com/fastygo/panel`
-next to this repository because of `replace => ../@Panel`:
+Go 1.25+ (see `go.mod`). All dependencies are pinned in `go.mod`; no sibling
+checkouts or `replace` directives are needed:
 
 ```bash
 git clone https://github.com/fastygo/bot
-git clone https://github.com/fastygo/panel @Panel
 cd bot
+make check
 ```
 
 ## Checks before pushing

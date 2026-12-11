@@ -196,9 +196,9 @@ make race      # go test -race ./...
 make lint      # go vet + staticcheck
 ```
 
-`panel` depends on `github.com/fastygo/panel` through
-`replace => ../@Panel`; clone it next to this repository
-(`git clone https://github.com/fastygo/panel ../@Panel`).
+Dependencies are pinned in `go.mod` (`panel` uses
+`github.com/fastygo/panel` v0.2.0); a fresh clone builds without sibling
+checkouts.
 
 ## License
 

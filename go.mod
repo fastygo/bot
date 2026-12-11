@@ -2,7 +2,7 @@ module github.com/fastygo/bot
 
 go 1.25.0
 
-require github.com/fastygo/panel v0.0.0
+require github.com/fastygo/panel v0.2.0
 
 require (
 	github.com/go-telegram/bot v1.31.1
@@ -28,5 +28,3 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.11.0 // indirect
 )
-
-replace github.com/fastygo/panel => ../@Panel
