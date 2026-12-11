@@ -1,0 +1,3 @@
+{"name": "the client API needs the host token or a session", "operationId": "listChats",
+ "request": {"method": "GET", "path": "/api/v1/chats", "auth": "none"},
+ "expect": {"status": 401}}

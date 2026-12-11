@@ -1,0 +1,3 @@
+{"name": "chats list", "operationId": "listChats",
+ "request": {"method": "GET", "path": "/api/v1/chats", "auth": "host"},
+ "expect": {"status": 200}}

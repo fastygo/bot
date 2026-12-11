@@ -1,0 +1,558 @@
+openapi: 3.1.0
+info:
+  title: fastygo bot — messenger server
+  version: 0.1.0
+  summary: A Telegram-like messenger (chats, groups, bots, BotFather) with a Telegram-compatible Bot API.
+  description: |
+    Contract-first: this file is the source of truth for the client API; tests/contract checks that every operation
+    here is served and that every fixture in contracts/fixtures matches it.
+
+    Auth (as in smartycab): the host token (`bot token new`, prefix fbh_) is a Bearer credential of the owner, for
+    scripts and agents. The browser gets a session cookie: `bot login-url` prints a one-time ticket link
+    (GET /auth/session?ticket=…), or POST /auth/login with the host token when BOT_BROWSER_LOGIN is on. Cookie
+    requests must be same-origin (SameOrigin middleware).
+
+    The Bot API (`/bot{token}/{method}`) is documented in docs/bot-api.md: it follows core.telegram.org/bots/api
+    for the implemented subset, with the Telegram envelope `{ok, result}` / `{ok:false, error_code, description}`.
+
+    Tokens are never echoed: bot tokens appear only in the answer that issues them (BotFather chat event,
+    POST /api/v1/bots, POST /api/v1/bots/{bot}/token) and are stored only as a hash.
+servers:
+  - url: http://127.0.0.1:18140
+security:
+  - hostToken: []
+  - session: []
+tags:
+  - name: system
+  - name: auth
+  - name: messenger
+  - name: bots
+  - name: runners
+  - name: botapi
+paths:
+  /healthz:
+    get:
+      operationId: health
+      tags: [system]
+      security: []
+      responses:
+        '200':
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, version]
+                properties:
+                  status: {const: ok}
+                  service: {const: fastygo-bot}
+                  version: {type: string}
+  /api/v1/auth/ticket:
+    post:
+      operationId: authTicket
+      tags: [auth]
+      summary: Exchange the host token for a one-time login ticket (10 minutes).
+      security: [{hostToken: []}]
+      responses:
+        '201':
+          description: A ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expires_at]
+                properties:
+                  ticket: {type: string, pattern: '^tkt_'}
+                  expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/session:
+    get:
+      operationId: authSession
+      tags: [auth]
+      security: []
+      parameters:
+        - {name: ticket, in: query, required: true, schema: {type: string}}
+      responses:
+        '303': {description: Session cookie set; redirect to /.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/login:
+    post:
+      operationId: authLogin
+      tags: [auth]
+      summary: Browser login with the host token (only when BOT_BROWSER_LOGIN is not false).
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, required: [token], properties: {token: {type: string}}}
+      responses:
+        '204': {description: Session cookie set.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/logout:
+    post:
+      operationId: authLogout
+      tags: [auth]
+      responses:
+        '204': {description: Session ended.}
+  /api/v1/auth/me:
+    get:
+      operationId: authMe
+      tags: [auth]
+      responses:
+        '200':
+          description: Who is signed in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authenticated]
+                properties:
+                  authenticated: {type: boolean}
+                  user_id: {type: integer}
+                  via: {type: string}
+                  session_expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/me:
+    get:
+      operationId: me
+      tags: [messenger]
+      responses:
+        '200': {description: The current person., content: {application/json: {schema: {$ref: '#/components/schemas/UserView'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      tags: [messenger]
+      responses:
+        '200':
+          description: People and bots one can open a chat with.
+          content: {application/json: {schema: {type: object, required: [users], properties: {users: {type: array, items: {$ref: '#/components/schemas/UserView'}}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      operationId: createUser
+      tags: [messenger]
+      summary: Create a local person (family member, colleague) the owner can chat with or add to groups.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [username], properties: {username: {type: string}, first_name: {type: string}}}}}
+      responses:
+        '201': {description: Created., content: {application/json: {schema: {$ref: '#/components/schemas/UserView'}}}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats:
+    get:
+      operationId: listChats
+      tags: [messenger]
+      responses:
+        '200':
+          description: The person's chats, newest activity first.
+          content: {application/json: {schema: {type: object, required: [chats], properties: {chats: {type: array, items: {$ref: '#/components/schemas/ChatView'}}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/chats/private:
+    post:
+      operationId: openPrivate
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [username], properties: {username: {type: string}}}}}
+      responses:
+        '200': {description: The private chat (created on first open)., content: {application/json: {schema: {$ref: '#/components/schemas/ChatView'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/group:
+    post:
+      operationId: createGroup
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [title], properties: {title: {type: string}, members: {type: array, items: {type: string}, description: usernames (people or bots)}}}}}
+      responses:
+        '201': {description: The group; its id is negative as in Telegram; the creator is its creator., content: {application/json: {schema: {$ref: '#/components/schemas/ChatView'}}}}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/{chat}:
+    parameters: [{$ref: '#/components/parameters/chat'}]
+    get:
+      operationId: getChat
+      tags: [messenger]
+      responses:
+        '200': {description: The chat with members., content: {application/json: {schema: {$ref: '#/components/schemas/ChatView'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/{chat}/members:
+    parameters: [{$ref: '#/components/parameters/chat'}]
+    post:
+      operationId: addMember
+      tags: [messenger]
+      summary: Add a person or a bot (admins only). A bot gets my_chat_member.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [username], properties: {username: {type: string}}}}}
+      responses:
+        '201': {description: Added., content: {application/json: {schema: {$ref: '#/components/schemas/ChatView'}}}}
+        '403': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/{chat}/members/{user}:
+    parameters: [{$ref: '#/components/parameters/chat'}, {name: user, in: path, required: true, schema: {type: integer}}]
+    put:
+      operationId: setMemberRole
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [role], properties: {role: {enum: [administrator, member]}}}}}
+      responses:
+        '204': {description: Role set (creator only).}
+        '403': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: removeMember
+      tags: [messenger]
+      summary: Remove a member (admins), or leave (yourself).
+      responses:
+        '204': {description: Removed.}
+        '403': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/{chat}/messages:
+    parameters: [{$ref: '#/components/parameters/chat'}]
+    get:
+      operationId: history
+      tags: [messenger]
+      parameters:
+        - {name: before, in: query, schema: {type: integer}, description: message id; older messages only}
+        - {name: limit, in: query, schema: {type: integer, maximum: 200, default: 50}}
+      responses:
+        '200':
+          description: Messages, oldest first, as Bot API Message objects.
+          content: {application/json: {schema: {type: object, required: [messages], properties: {messages: {type: array, items: {$ref: '#/components/schemas/Message'}}}}}}
+    post:
+      operationId: sendMessage
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [text], properties: {text: {type: string, maxLength: 4096}, reply_to: {type: integer}}}}}
+      responses:
+        '201': {description: Sent; bots in the chat get a message update (groups — privacy mode)., content: {application/json: {schema: {$ref: '#/components/schemas/Message'}}}}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/chats/{chat}/messages/{message}:
+    parameters: [{$ref: '#/components/parameters/chat'}, {$ref: '#/components/parameters/message'}]
+    patch:
+      operationId: editMessage
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [text], properties: {text: {type: string}}}}}
+      responses:
+        '200': {description: Edited; bots get edited_message., content: {application/json: {schema: {$ref: '#/components/schemas/Message'}}}}
+        '403': {$ref: '#/components/responses/Problem'}
+    delete:
+      operationId: deleteMessage
+      tags: [messenger]
+      responses:
+        '204': {description: Deleted (own messages; admins delete any in groups).}
+  /api/v1/chats/{chat}/messages/{message}/callback:
+    parameters: [{$ref: '#/components/parameters/chat'}, {$ref: '#/components/parameters/message'}]
+    post:
+      operationId: pressButton
+      tags: [messenger]
+      summary: Press an inline callback button; waits up to 10 s for answerCallbackQuery.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [data], properties: {data: {type: string, maxLength: 64}}}}}
+      responses:
+        '200':
+          description: The bot's answer (answered=false when it did not answer in time).
+          content: {application/json: {schema: {$ref: '#/components/schemas/CallbackAnswer'}}}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/inline:
+    post:
+      operationId: inlineQuery
+      tags: [messenger]
+      summary: Ask a bot for inline results ("@bot query"); waits up to 25 s for answerInlineQuery.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [chat_id, bot, query], properties: {chat_id: {type: integer}, bot: {type: string}, query: {type: string, maxLength: 256}}}}}
+      responses:
+        '200':
+          description: Results (InlineQueryResultArticle).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [query_id, bot, answered, results]
+                properties:
+                  query_id: {type: string}
+                  bot: {$ref: '#/components/schemas/UserView'}
+                  answered: {type: boolean}
+                  results: {type: array, items: {type: object}}
+  /api/v1/inline/{query}/choose:
+    parameters: [{name: query, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: chooseInline
+      tags: [messenger]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [chat_id, result_id], properties: {chat_id: {type: integer}, result_id: {type: string}}}}}
+      responses:
+        '201': {description: The result posted by the person "via @bot"., content: {application/json: {schema: {$ref: '#/components/schemas/Message'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/events:
+    get:
+      operationId: events
+      tags: [messenger]
+      summary: Live events (Server-Sent Events).
+      description: |
+        Events: ready {user_id}; message, message_edited (Message); message_deleted {chat_id, message_id};
+        chat (ChatView, after membership/keyboard/title changes); typing {chat_id, user_id, action}; ping.
+      responses:
+        '200': {description: An event stream., content: {text/event-stream: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /api/v1/bots:
+    get:
+      operationId: listBots
+      tags: [bots]
+      responses:
+        '200': {description: The person's bots (never tokens)., content: {application/json: {schema: {type: object, required: [bots], properties: {bots: {type: array, items: {$ref: '#/components/schemas/BotInfo'}}}}}}}
+    post:
+      operationId: createBot
+      tags: [bots]
+      summary: BotFather /newbot. The token is in this answer only.
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [name, username], properties: {name: {type: string}, username: {type: string, pattern: '^[A-Za-z][A-Za-z0-9_]{1,30}[Bb][Oo][Tt]$'}}}}}
+      responses:
+        '201': {description: Created., headers: {Cache-Control: {schema: {const: no-store}}}, content: {application/json: {schema: {$ref: '#/components/schemas/NewBot'}}}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/bots/{bot}:
+    parameters: [{$ref: '#/components/parameters/bot'}]
+    get:
+      operationId: getBot
+      tags: [bots]
+      responses:
+        '200': {description: The bot., content: {application/json: {schema: {$ref: '#/components/schemas/BotInfo'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+    patch:
+      operationId: editBot
+      tags: [bots]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string}
+                description: {type: string}
+                about: {type: string}
+                commands: {type: array, items: {$ref: '#/components/schemas/BotCommand'}}
+      responses:
+        '200': {description: Edited., content: {application/json: {schema: {$ref: '#/components/schemas/BotInfo'}}}}
+    delete:
+      operationId: deleteBot
+      tags: [bots]
+      responses:
+        '204': {description: Deleted (the bot leaves its chats).}
+  /api/v1/bots/{bot}/token:
+    parameters: [{$ref: '#/components/parameters/bot'}]
+    post:
+      operationId: regenerateToken
+      tags: [bots]
+      summary: Revoke the token and issue a new one (in this answer only).
+      responses:
+        '200': {description: New token., content: {application/json: {schema: {$ref: '#/components/schemas/NewBot'}}}}
+  /api/v1/runners:
+    get:
+      operationId: listRunners
+      tags: [runners]
+      summary: Supervised bot servers (owner only; never tokens).
+      responses:
+        '200': {description: Runners., content: {application/json: {schema: {type: object, required: [runners], properties: {runners: {type: array, items: {$ref: '#/components/schemas/Runner'}}}}}}}
+        '403': {$ref: '#/components/responses/Problem'}
+    post:
+      operationId: startRunner
+      tags: [runners]
+      summary: Start `bot run` as a child process on its own loopback port (the token goes to its env, never to disk).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, token, port]
+              properties:
+                name: {type: string}
+                logic: {enum: [grok, echo], default: grok}
+                port: {type: integer, minimum: 1024, maximum: 65535}
+                token: {type: string, writeOnly: true}
+                mode: {enum: [webhook, poll], default: webhook}
+      responses:
+        '201': {description: Started., content: {application/json: {schema: {$ref: '#/components/schemas/Runner'}}}}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+  /api/v1/runners/{name}/stop:
+    parameters: [{name: name, in: path, required: true, schema: {type: string}}]
+    post:
+      operationId: stopRunner
+      tags: [runners]
+      responses:
+        '200': {description: Stopped., content: {application/json: {schema: {$ref: '#/components/schemas/Runner'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+  /api/v1/runners/{name}/logs:
+    parameters: [{name: name, in: path, required: true, schema: {type: string}}]
+    get:
+      operationId: runnerLogs
+      tags: [runners]
+      parameters: [{name: lines, in: query, schema: {type: integer, default: 100, maximum: 500}}]
+      responses:
+        '200': {description: The last log lines (tokens redacted)., content: {application/json: {schema: {type: object, required: [name, lines], properties: {name: {type: string}, lines: {type: array, items: {type: string}}}}}}}
+  /bot{token}/{method}:
+    parameters:
+      - {name: token, in: path, required: true, schema: {type: string, pattern: '^[0-9]+:[A-Za-z0-9_-]+$'}}
+      - {name: method, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: botApi
+      tags: [botapi]
+      summary: Telegram-compatible Bot API (see docs/bot-api.md for the implemented methods).
+      security: []
+      requestBody:
+        content:
+          application/json: {schema: {type: object}}
+          application/x-www-form-urlencoded: {schema: {type: object}}
+          multipart/form-data: {schema: {type: object}}
+      responses:
+        '200': {description: '{ok:true, result}', content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+        '400': {description: Bad Request, content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+        '401': {description: Unauthorized (wrong token), content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+        '403': {description: Forbidden, content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+        '404': {description: Not Found (unknown method), content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+        '409': {description: Conflict (getUpdates while a webhook is set), content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+    get:
+      operationId: botApiGet
+      tags: [botapi]
+      security: []
+      responses:
+        '200': {description: Same as POST with query parameters., content: {application/json: {schema: {$ref: '#/components/schemas/BotResponse'}}}}
+components:
+  securitySchemes:
+    hostToken: {type: http, scheme: bearer, description: 'Host token from `bot token new` (fbh_…), acts as the owner.'}
+    session: {type: apiKey, in: cookie, name: fastybot_session}
+  parameters:
+    chat: {name: chat, in: path, required: true, schema: {type: integer}}
+    message: {name: message, in: path, required: true, schema: {type: integer}}
+    bot: {name: bot, in: path, required: true, schema: {type: string}, description: bot username}
+  responses:
+    Unauthorized:
+      description: Not signed in.
+      content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Problem:
+      description: A refused request.
+      content: {application/json: {schema: {$ref: '#/components/schemas/Problem'}}}
+  schemas:
+    Problem:
+      type: object
+      required: [error, message]
+      properties:
+        error: {type: string}
+        message: {type: string}
+    UserView:
+      type: object
+      required: [id, username, first_name, is_bot]
+      properties:
+        id: {type: integer}
+        username: {type: string}
+        first_name: {type: string}
+        last_name: {type: string}
+        is_bot: {type: boolean}
+    BotCommand:
+      type: object
+      required: [command, description]
+      properties:
+        command: {type: string, pattern: '^[a-z0-9_]{1,32}$'}
+        description: {type: string, minLength: 1, maxLength: 256}
+    ChatView:
+      type: object
+      required: [id, type, title, role, members_count]
+      properties:
+        id: {type: integer}
+        type: {enum: [private, group]}
+        title: {type: string}
+        peer: {$ref: '#/components/schemas/UserView'}
+        role: {enum: [creator, administrator, member]}
+        members_count: {type: integer}
+        last_message: {$ref: '#/components/schemas/Message'}
+        reply_keyboard: {type: object, description: the ReplyKeyboardMarkup a bot set for this chat}
+        bots:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/UserView'}
+              - {type: object, properties: {commands: {type: array, items: {$ref: '#/components/schemas/BotCommand'}}}}
+        members:
+          type: array
+          items: {type: object, required: [user, role], properties: {user: {$ref: '#/components/schemas/UserView'}, role: {type: string}}}
+    Message:
+      type: object
+      description: A Bot API Message (core.telegram.org/bots/api#message), as the viewer sees it.
+      required: [message_id, date, chat]
+      properties:
+        message_id: {type: integer}
+        from: {type: object}
+        chat: {type: object}
+        date: {type: integer}
+        edit_date: {type: integer}
+        text: {type: string}
+        entities: {type: array, items: {type: object}}
+        reply_to_message: {type: object}
+        via_bot: {type: object}
+        reply_markup: {type: object, description: InlineKeyboardMarkup}
+        new_chat_members: {type: array, items: {type: object}}
+        left_chat_member: {type: object}
+        group_chat_created: {type: boolean}
+    CallbackAnswer:
+      type: object
+      required: [answered]
+      properties:
+        answered: {type: boolean}
+        text: {type: string}
+        show_alert: {type: boolean}
+        url: {type: string}
+    BotInfo:
+      type: object
+      required: [id, username, name, commands]
+      not: {required: [token]}
+      properties:
+        id: {type: integer}
+        username: {type: string}
+        name: {type: string}
+        description: {type: string}
+        about: {type: string}
+        commands: {type: array, items: {$ref: '#/components/schemas/BotCommand'}}
+        webhook_url: {type: string}
+        pending_updates: {type: integer}
+        created_at: {type: string, format: date-time}
+    NewBot:
+      type: object
+      required: [bot, token]
+      properties:
+        bot: {$ref: '#/components/schemas/BotInfo'}
+        token: {type: string, pattern: '^[0-9]+:[A-Za-z0-9_-]{30,}$'}
+    Runner:
+      type: object
+      required: [name, logic, port, mode, state]
+      not: {required: [token]}
+      properties:
+        name: {type: string}
+        logic: {type: string}
+        port: {type: integer}
+        mode: {type: string}
+        bot_id: {type: integer}
+        pid: {type: integer}
+        state: {enum: [running, exited, stopped]}
+        exit_code: {type: integer}
+        started_at: {type: string, format: date-time}
+        url: {type: string}
+        log_file: {type: string}
+    BotResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok: {type: boolean}
+        result: {}
+        error_code: {type: integer}
+        description: {type: string}
+        parameters: {type: object, properties: {retry_after: {type: integer}}}

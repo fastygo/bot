@@ -1,0 +1,3 @@
+{"name": "the Bot API rejects a wrong token with the Telegram envelope", "operationId": "botApi",
+ "request": {"method": "POST", "path": "/bot1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/getMe", "auth": "none", "body": {}},
+ "expect": {"status": 401, "body": {"ok": false, "error_code": 401, "description": "Unauthorized"}}}

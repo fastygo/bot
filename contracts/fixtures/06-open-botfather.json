@@ -1,0 +1,3 @@
+{"name": "the BotFather chat opens", "operationId": "openPrivate",
+ "request": {"method": "POST", "path": "/api/v1/chats/private", "auth": "host", "body": {"username": "BotFather"}},
+ "expect": {"status": 200, "body": {"type": "private", "title": "BotFather"}}}

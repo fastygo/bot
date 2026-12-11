@@ -1,0 +1,3 @@
+{"name": "a bot username must end in bot", "operationId": "createBot",
+ "request": {"method": "POST", "path": "/api/v1/bots", "auth": "host", "body": {"name": "Shop", "username": "shopper"}},
+ "expect": {"status": 422}}

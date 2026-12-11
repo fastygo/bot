@@ -1,0 +1,3 @@
+{"name": "runners list (owner only)", "operationId": "listRunners",
+ "request": {"method": "GET", "path": "/api/v1/runners", "auth": "host"},
+ "expect": {"status": 200, "body": {"runners": []}}}

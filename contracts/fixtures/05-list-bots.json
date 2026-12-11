@@ -1,0 +1,3 @@
+{"name": "listing bots never shows tokens", "operationId": "listBots",
+ "request": {"method": "GET", "path": "/api/v1/bots", "auth": "host"},
+ "expect": {"status": 200, "body": {"bots": [{"username": "fixture_bot"}]}}}

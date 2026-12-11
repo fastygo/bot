@@ -1,0 +1,3 @@
+{"name": "a group with a bot", "operationId": "createGroup",
+ "request": {"method": "POST", "path": "/api/v1/chats/group", "auth": "host", "body": {"title": "Team", "members": ["fixture_bot"]}},
+ "expect": {"status": 201, "body": {"type": "group", "title": "Team", "role": "creator", "members_count": 2}}}
