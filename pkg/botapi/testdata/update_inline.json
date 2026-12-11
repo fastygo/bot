@@ -1,0 +1,16 @@
+{
+  "update_id": 837462517,
+  "inline_query": {
+    "id": "134567890345",
+    "from": {
+      "id": 111111111,
+      "is_bot": false,
+      "first_name": "John",
+      "username": "johndoe",
+      "language_code": "en"
+    },
+    "query": "ping",
+    "offset": "",
+    "chat_type": "sender"
+  }
+}

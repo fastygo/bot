@@ -1,0 +1,39 @@
+{
+  "update_id": 837462515,
+  "callback_query": {
+    "id": "4382bfnw33b",
+    "from": {
+      "id": 111111111,
+      "is_bot": false,
+      "first_name": "John",
+      "username": "johndoe"
+    },
+    "message": {
+      "message_id": 124,
+      "from": {
+        "id": 222222222,
+        "is_bot": true,
+        "first_name": "ExampleBot",
+        "username": "example_bot"
+      },
+      "chat": {
+        "id": 111111111,
+        "first_name": "John",
+        "username": "johndoe",
+        "type": "private"
+      },
+      "date": 1700000001,
+      "text": "Choose",
+      "reply_markup": {
+        "inline_keyboard": [
+          [
+            {"text": "OK", "callback_data": "ok"},
+            {"text": "Docs", "url": "https://core.telegram.org/bots/api"}
+          ]
+        ]
+      }
+    },
+    "chat_instance": "-1234567890123456789",
+    "data": "ok"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "update_id": 837462516,
+  "edited_message": {
+    "message_id": 125,
+    "from": {
+      "id": 111111111,
+      "is_bot": false,
+      "first_name": "John",
+      "username": "johndoe"
+    },
+    "chat": {
+      "id": 111111111,
+      "first_name": "John",
+      "username": "johndoe",
+      "type": "private"
+    },
+    "date": 1700000002,
+    "edit_date": 1700000060,
+    "text": "Hello, edited",
+    "reply_to_message": {
+      "message_id": 122,
+      "from": {
+        "id": 222222222,
+        "is_bot": true,
+        "first_name": "ExampleBot",
+        "username": "example_bot"
+      },
+      "chat": {
+        "id": 111111111,
+        "first_name": "John",
+        "username": "johndoe",
+        "type": "private"
+      },
+      "date": 1699999990,
+      "text": "Say hello"
+    }
+  }
+}

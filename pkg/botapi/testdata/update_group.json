@@ -1,0 +1,27 @@
+{
+  "update_id": 837462519,
+  "message": {
+    "message_id": 9,
+    "from": {
+      "id": 111111111,
+      "is_bot": false,
+      "first_name": "John",
+      "username": "johndoe"
+    },
+    "chat": {
+      "id": -1001234567890,
+      "title": "Dev Group",
+      "username": "devgroup",
+      "type": "supergroup"
+    },
+    "date": 1700000200,
+    "text": "/start@example_bot payload",
+    "entities": [
+      {
+        "offset": 0,
+        "length": 20,
+        "type": "bot_command"
+      }
+    ]
+  }
+}
