@@ -51,6 +51,8 @@ var Commands = []botapi.BotCommand{
 	{Command: "add", Description: "добавить задачу: /add текст"},
 	{Command: "activity", Description: "последние события кабинета"},
 	{Command: "vault", Description: "статус хранилища ключей"},
+	{Command: "page", Description: "черновик страницы: /page описание"},
+	{Command: "pages", Description: "последние страницы кабинета"},
 }
 
 // Bot is the Grok bot.
@@ -244,7 +246,8 @@ const help = `Я Grok (xAI) в вашем мессенджере.
 
 Кабинет smartycab:
 /state — состояние, /tasks — задачи с кнопками,
-/add текст — новая задача, /activity — события, /vault — статус хранилища.
+/add текст — новая задача, /activity — события, /vault — статус хранилища,
+/page описание — черновик страницы в конструктор, /pages — последние страницы.
 Можно спросить «разбери мои задачи на сегодня» — я посмотрю кабинет сам.`
 
 func (b *Bot) onMessage(ctx context.Context, m *botapi.Message) {
@@ -357,6 +360,10 @@ func (b *Bot) onCommand(ctx context.Context, m *botapi.Message, name, arg string
 		b.cmdActivity(ctx, chatID)
 	case "vault":
 		b.cmdVault(ctx, chatID)
+	case "page":
+		b.cmdPage(ctx, m, arg)
+	case "pages":
+		b.cmdPages(ctx, chatID)
 	default:
 		b.send(ctx, chatID, "Не знаю такой команды. /help", nil, 0)
 	}

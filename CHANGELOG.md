@@ -2,6 +2,9 @@
 
 ## 0.1.0 — messenger server
 
+- Grok bot: `/page <description>` drafts a page-contract v2 page with Grok, validates it and saves it to
+  smartycab (`POST /api/v1/pages`); `/pages` lists recent pages.
+
 - Messenger: users, private chats, groups, messages, SSE, host-token auth.
 - Telegram-compatible Bot API (see docs/bot-api.md) and BotFather system bot.
 - `bot run` / `bot runner` for one bot server per port; Grok (grok-4.7) + smartycab cabinet.

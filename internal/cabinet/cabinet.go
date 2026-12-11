@@ -21,6 +21,7 @@ import (
 var Endpoints = []string{
 	"GET /api/v1/state", "GET /api/v1/cards", "POST /api/v1/cards", "POST /api/v1/cards/{id}/move",
 	"GET /api/v1/activity", "GET /api/v1/vault",
+	"GET /api/v1/pages", "POST /api/v1/pages",
 }
 
 // Client calls smartycab.
@@ -193,4 +194,50 @@ func (c *Client) Activity(ctx context.Context, limit int) ([]Activity, error) {
 func (c *Client) Vault(ctx context.Context) (Vault, error) {
 	var v Vault
 	return v, c.do(ctx, http.MethodGet, "/api/v1/vault", nil, &v)
+}
+
+// Page is a smartycab page with its page-contract v2 document.
+type Page struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	Document json.RawMessage `json:"document"`
+	Version  int             `json:"version"`
+}
+
+// PageSummary is a page without its document (pages_list).
+type PageSummary struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Slug      string `json:"slug"`
+	Blocks    int    `json:"blocks"`
+	Version   int    `json:"version"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// CreatePage saves a new page (POST /api/v1/pages); the token needs the pages:write scope.
+func (c *Client) CreatePage(ctx context.Context, name string, document json.RawMessage) (Page, error) {
+	var p Page
+	return p, c.do(ctx, http.MethodPost, "/api/v1/pages", struct {
+		Name     string          `json:"name"`
+		Document json.RawMessage `json:"document"`
+	}{name, document}, &p)
+}
+
+// Pages lists pages in creation order (GET /api/v1/pages, limit/offset).
+func (c *Client) Pages(ctx context.Context, limit, offset int) ([]PageSummary, int, error) {
+	q := url.Values{}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	if offset > 0 {
+		q.Set("offset", strconv.Itoa(offset))
+	}
+	var p struct {
+		Items []PageSummary `json:"items"`
+		Total int           `json:"total"`
+	}
+	err := c.do(ctx, http.MethodGet, "/api/v1/pages?"+q.Encode(), nil, &p)
+	return p.Items, p.Total, err
 }

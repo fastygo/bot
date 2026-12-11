@@ -42,7 +42,7 @@ hub. The server below is the new product surface.
 - Go 1.27+
 - Node 22+ (only to rebuild the web client)
 - Optional: `XAI_API_KEY` for Grok; `SMARTYCAB_URL` + `SMARTYCAB_API_TOKEN`
-  (scopes `read,boards:write`) for the cabinet
+  (scopes `read,boards:write,pages:write`) for the cabinet
 
 ## Install and run
 
@@ -72,7 +72,7 @@ the Grok bot on its own port:
 ```bash
 export XAI_API_KEY=…              # never print or commit; env:XAI_API_KEY
 export SMARTYCAB_URL=http://127.0.0.1:18130
-export SMARTYCAB_API_TOKEN=sca_…  # smartycab token api new --scopes read,boards:write
+export SMARTYCAB_API_TOKEN=sca_…  # smartycab token api new --scopes read,boards:write,pages:write
 
 bin/bot run --logic grok --port 18141 --token '<id>:<secret>'
 # or, with the messenger already serving:
@@ -123,10 +123,11 @@ See [contracts/openapi.yaml](contracts/openapi.yaml). Highlights:
 | --- | --- |
 | `XAI_API_KEY` | xAI key (OpenAI-compatible `https://api.x.ai/v1`). Never logged. |
 | `SMARTYCAB_URL` | Base URL of a running smartycab (`http://127.0.0.1:18130`). |
-| `SMARTYCAB_API_TOKEN` | API token with scopes `read,boards:write`. Never logged. |
+| `SMARTYCAB_API_TOKEN` | API token with scopes `read,boards:write,pages:write` (`pages:write` for `/page`). Never logged. |
 
 Endpoints used: `GET /api/v1/state`, `GET|POST /api/v1/cards`,
-`POST /api/v1/cards/{id}/move`, `GET /api/v1/activity`, `GET /api/v1/vault`
+`POST /api/v1/cards/{id}/move`, `GET /api/v1/activity`, `GET /api/v1/vault`,
+`GET|POST /api/v1/pages` (`/pages`, `/page`)
 (status only — values are never returned by smartycab). Without the env pair
 every cabinet command answers «Кабинет ещё не подключён».
 
@@ -191,9 +192,9 @@ MIT. UI8Kit tree: Apache-2.0 (vendored; see `web/ui8kit/NOTICE.md`).
 
 ## Next (hook points)
 
-- `/page <description>` (Grok drafts a page and saves it to the cabinet): add
-  `cabinet.Client.CreatePage` once smartycab exposes `/api/v1/pages`, and a
-  `page` case in `grokbot.(*Bot).onCommand` next to `add`. Not wired yet:
-  smartycab has no pages endpoint (checked 12.12.2026).
+- Pages: `/page <description>` asks Grok for a short page-contract v2 document, checks it
+  (`cabinet.ValidatePageDocument`), saves it with `POST /api/v1/pages` and replies with the name, id and
+  `${SMARTYCAB_URL}/constructor` (smartycab has no pages route in its UI). `/pages` lists the last 10 pages.
+  Props are checked only structurally; the constructor's gates judge them per item.
 - A real Telegram bot: the Grok logic only needs the Bot API, so
   `bot run --api https://api.telegram.org` is the intended path (untested).
