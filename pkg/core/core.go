@@ -46,21 +46,3 @@ func DoDecode[T any](ctx context.Context, s Sender, m botapi.Method) (T, error) 
 	}
 	return v, nil
 }
-
-// Pump reads Updates until ctx is done and delivers each to handler.
-func Pump(ctx context.Context, src UpdateSource, handler UpdateHandler) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		updates, err := src.Updates(ctx)
-		if err != nil {
-			return err
-		}
-		for _, u := range updates {
-			if err := handler(ctx, u); err != nil {
-				return err
-			}
-		}
-	}
-}

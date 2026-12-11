@@ -32,6 +32,44 @@ group or supergroup (negative chat ids). Build other policies from
 transient network errors; `400`-class errors are returned at once. Uploads
 from an `io.Reader` are buffered first, so a retry resends the full body.
 
+### Update polling
+
+`core.Pump` (used by `runtime.Runtime.Run`, `telegram.Client.Poll`,
+`StartPolling` and `RunPolling`) keeps polling through transient
+`Updates` failures instead of stopping:
+
+- **Transient** (retried): network errors, `429`, `5xx`, and anything that is
+  not a Bot API error.
+- **Fatal** (stop and return the error): `401` (bad token), `404`, other
+  `4xx`, `409` caused by an active webhook, and errors wrapped with
+  `core.Permanent`. A `409` from a concurrent `getUpdates` is retried, since
+  the other poller may exit.
+- **Backoff:** exponential from `MinBackoff` (500 ms) doubling up to
+  `MaxBackoff` (30 s), with equal jitter (each wait is between half and the
+  full step), never shorter than the server's `retry_after`. A successful
+  poll resets it.
+- **Context:** cancelling `ctx` interrupts the wait and returns `ctx.Err()`
+  (`Client.Poll` and `RunPolling` return `nil` then).
+- **Limits and hooks:** `PumpOptions.MaxRetries` stops after N consecutive
+  failures (0 = unlimited); `IsFatal` overrides the classification;
+  `OnRetry(err, attempt, wait)` observes every retry.
+
+Configure it with `telegram.Options.Poll` or `runtime.Config.Poll`. The
+Telegram client logs each retry (`slog.Warn`, token redacted) and counts it in
+`bot_poll_retries_total`; `runtime` reports retries to `Config.OnError` when
+no `OnRetry` is set.
+
+```go
+client, _ := telegram.NewClient(token, nil, bot, telegram.Options{
+	Poll: core.PumpOptions{MaxBackoff: time.Minute, OnRetry: func(err error, n int, wait time.Duration) {
+		// alert after n consecutive failures
+	}},
+})
+if err := client.Poll(ctx); err != nil {
+	log.Fatal(err) // fatal: wrong token, webhook still set, ...
+}
+```
+
 ## Queue and priorities
 
 With `Options.AsyncQueue` (or `runtime.Config.AsyncQueue` plus

@@ -36,6 +36,11 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 - Integrations: signed outbound events (`pkg/events`), inbound
   `POST /v1/send` with idempotency (`pkg/sendapi`), Prometheus metrics,
   `/healthz` and `/readyz` (`pkg/metrics`, `pkg/httpsvc`).
+- Update polling retries transient failures with exponential backoff and
+  jitter (`core.PumpWithOptions`, `core.PumpOptions`, `core.Permanent`,
+  `core.IsFatal`), configurable through `telegram.Options.Poll` and
+  `runtime.Config.Poll`; `telegram.Client.Poll` returns fatal errors;
+  retries are logged and counted in `bot_poll_retries_total`.
 - Media in the Telegram wrapper: photo, document, video, audio, voice,
   animation; HTML and MarkdownV2 helpers; inline mode.
 - `examples/pwa` (same bot on the local hub or Telegram) and
@@ -54,6 +59,9 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
   `telegram.OnStartLink(tokens, emitter)` handles `/start <token>`, tokens
   fit 32-character hex user ids, and `Consume` requires a store
   (`ErrNoStore`) so single use is always enforced.
+- `core.Pump` no longer returns on the first `Updates` error: transient
+  errors are retried, fatal ones (401/404/webhook 409) are returned.
+  `telegram.RunPolling` now returns that fatal error.
 - `syncgate` is optional (a nil gate allows sessions) and mutex-protected.
 - Long polling requests `my_chat_member` and `chat_member` by default.
 - Web Push uses `crypto/ecdh` instead of deprecated `crypto/elliptic` APIs.

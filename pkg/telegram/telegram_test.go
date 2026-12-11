@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -15,8 +16,10 @@ import (
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/core"
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/link"
+	"github.com/fastygo/bot/pkg/metrics"
 	"github.com/fastygo/bot/pkg/reliability"
 	"github.com/fastygo/bot/pkg/syncgate"
 )
@@ -653,5 +656,39 @@ func TestAPIRetriesUploadResendsBody(t *testing.T) {
 		if c.media != "multipart/form-data" || string(c.files["document"]) != "PDFBYTES" {
 			t.Fatalf("call %d: media=%q files=%v", i, c.media, c.files)
 		}
+	}
+}
+
+func TestPollRetriesTransientAndStopsOnFatal(t *testing.T) {
+	api := newFakeAPI(t)
+	api.failThenOK("getUpdates", 409, 0) // concurrent poller: transient
+	api.failThenOK("getUpdates", 409, 0)
+	api.failThenOK("getUpdates", 401, 0) // revoked token: fatal
+	reg := &metrics.Registry{}
+	var retries int
+	client, err := NewClient("123456:TESTTOKEN", nil, engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
+		ServerURL: api.url(),
+		Metrics:   reg,
+		Poll: core.PumpOptions{
+			MinBackoff: time.Millisecond,
+			MaxBackoff: 2 * time.Millisecond,
+			OnRetry:    func(error, int, time.Duration) { retries++ },
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err = client.Poll(ctx)
+	var apiErr *botapi.APIError
+	if !errors.As(err, &apiErr) || apiErr.Code != 401 {
+		t.Fatalf("Poll err = %v, want 401", err)
+	}
+	if retries != 2 || reg.Get("bot_poll_retries_total") != 2 {
+		t.Fatalf("retries=%d metric=%d", retries, reg.Get("bot_poll_retries_total"))
+	}
+	if strings.Contains(err.Error(), "TESTTOKEN") {
+		t.Fatalf("token leaked: %v", err)
 	}
 }

@@ -66,6 +66,11 @@ type Options struct {
 	ShutdownTimeout time.Duration
 	// OnError is called when handling or sending fails. Must not log secrets.
 	OnError func(error)
+	// Poll tunes long-polling retries (backoff bounds, MaxRetries, OnRetry).
+	// Transient getUpdates failures are retried; 401/404 and an active
+	// webhook (409) stop polling. Retries are logged and counted in
+	// bot_poll_retries_total.
+	Poll core.PumpOptions
 }
 
 // DefaultAllowedUpdates are the update types this wrapper maps into botapi.
@@ -244,15 +249,42 @@ func (c *Client) handleUpdate(ctx context.Context, u botapi.Update) {
 	}
 }
 
-// StartPolling starts Telegram long polling and returns when ctx is canceled.
-// The send queue is then drained with ShutdownTimeout (default 30s).
+// StartPolling runs Poll and logs a fatal polling error instead of
+// returning it. See Poll.
 func (c *Client) StartPolling(ctx context.Context) {
-	err := core.Pump(ctx, c.api, func(ctx context.Context, u botapi.Update) error {
+	if err := c.Poll(ctx); err != nil && ctx.Err() == nil {
+		slog.Error("telegram polling stopped", "error", Redact(err.Error(), c.token))
+		if c.opts.OnError != nil {
+			c.opts.OnError(errors.New(Redact(err.Error(), c.token)))
+		}
+	}
+}
+
+// Poll long-polls getUpdates until ctx is canceled or a fatal error occurs,
+// retrying transient failures with backoff (Options.Poll). The send queue is
+// then drained with ShutdownTimeout (default 30s). It returns nil when ctx
+// was canceled, else the fatal error.
+func (c *Client) Poll(ctx context.Context) error {
+	opts := c.opts.Poll
+	if opts.Clock == nil {
+		opts.Clock = c.clk
+	}
+	userRetry := opts.OnRetry
+	opts.OnRetry = func(err error, attempt int, wait time.Duration) {
+		slog.Warn("telegram polling retry", "attempt", attempt, "wait", wait, "error", Redact(err.Error(), c.token))
+		if c.metrics != nil {
+			c.metrics.Inc("bot_poll_retries_total")
+		}
+		if userRetry != nil {
+			userRetry(err, attempt, wait)
+		}
+	}
+	err := core.PumpWithOptions(ctx, c.api, func(ctx context.Context, u botapi.Update) error {
 		c.handleUpdate(ctx, u)
 		return nil
-	})
-	if ctx.Err() == nil {
-		slog.Error("telegram polling", "error", Redact(err.Error(), c.token))
+	}, opts)
+	if ctx.Err() != nil {
+		err = nil
 	}
 	timeout := c.opts.ShutdownTimeout
 	if timeout <= 0 {
@@ -261,7 +293,20 @@ func (c *Client) StartPolling(ctx context.Context) {
 	drain, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	_ = c.Shutdown(drain)
+	if err != nil {
+		return redactedError{err: err, token: c.token}
+	}
+	return nil
 }
+
+// redactedError hides the bot token in Error() but keeps errors.Is/As.
+type redactedError struct {
+	err   error
+	token string
+}
+
+func (e redactedError) Error() string { return Redact(e.err.Error(), e.token) }
+func (e redactedError) Unwrap() error { return e.err }
 
 // Shutdown cancels webhook workers and drains the send queue.
 func (c *Client) Shutdown(ctx context.Context) error {
@@ -347,7 +392,7 @@ var (
 	_ core.Sender       = (*Client)(nil)
 )
 
-// RunPolling starts Telegram long polling and returns when ctx is canceled.
+// RunPolling long-polls until ctx is canceled (nil) or a fatal error occurs.
 func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot) error {
 	return RunPollingWithOptions(ctx, token, gate, engineBot, Options{})
 }
@@ -358,8 +403,7 @@ func RunPollingWithOptions(ctx context.Context, token string, gate *syncgate.Gat
 	if err != nil {
 		return err
 	}
-	client.StartPolling(ctx)
-	return nil
+	return client.Poll(ctx)
 }
 
 type sessionSender struct {

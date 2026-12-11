@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/fastygo/bot/pkg/adapter"
 	"github.com/fastygo/bot/pkg/botapi"
@@ -34,6 +35,9 @@ type Config struct {
 	// AsyncQueue, when true, enqueues outgoing methods instead of sending
 	// inline. Caller should run Pipeline.RunQueue alongside Run.
 	AsyncQueue bool
+	// Poll tunes how Run retries failed Updates calls. When Poll.OnRetry is
+	// nil, retries are reported to OnError.
+	Poll core.PumpOptions
 }
 
 // Runtime is a configured bot loop.
@@ -93,10 +97,18 @@ func (rt *Runtime) send(ctx context.Context, m botapi.Method) (json.RawMessage, 
 	return rt.cfg.Sender.Do(ctx, m)
 }
 
-// Run pumps Source until ctx is done.
+// Run pumps Source until ctx is done or a fatal Updates error occurs,
+// retrying transient failures with backoff (Config.Poll).
 func (rt *Runtime) Run(ctx context.Context) error {
 	if rt.cfg.Source == nil {
 		return fmt.Errorf("runtime: nil source")
 	}
-	return core.Pump(ctx, rt.cfg.Source, rt.Handle)
+	opts := rt.cfg.Poll
+	if opts.OnRetry == nil && rt.cfg.OnError != nil {
+		onError := rt.cfg.OnError
+		opts.OnRetry = func(err error, attempt int, wait time.Duration) {
+			onError(fmt.Errorf("runtime: updates failed (attempt %d, retry in %s): %w", attempt, wait, err))
+		}
+	}
+	return core.PumpWithOptions(ctx, rt.cfg.Source, rt.Handle, opts)
 }

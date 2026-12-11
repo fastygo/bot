@@ -24,7 +24,7 @@ transport swap, not a rewrite.
 - **One router everywhere** — `engine.Router`: commands, callback prefixes,
   text, regex, inline queries, middleware, fallback.
 - **Production Telegram transport** — long polling or webhooks (secret token,
-  async workers), 429/network retries, multipart uploads, Telegram rate limits
+  async workers), 429/network retries, polling with exponential backoff, multipart uploads, Telegram rate limits
   (30/s global, 1/s per chat, 20/min per group), `update_id` dedup,
   blocked-user tracking (403 / `my_chat_member`), token redaction.
 - **Identity across channels** — internal user ids bound to providers

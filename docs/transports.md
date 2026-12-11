@@ -66,8 +66,12 @@ if err != nil {
 defer client.Shutdown(context.Background())
 ```
 
-**Long polling:** `client.StartPolling(ctx)` blocks until `ctx` is done, then
-drains the send queue (`Options.ShutdownTimeout`, default 30s).
+**Long polling:** `client.Poll(ctx)` blocks until `ctx` is done (returns
+`nil`) or a fatal error occurs (wrong token, webhook still set), retrying
+transient failures with exponential backoff (see
+[reliability](reliability.md#update-polling)); then it drains the send queue
+(`Options.ShutdownTimeout`, default 30s). `client.StartPolling(ctx)` does the
+same and logs a fatal error instead of returning it.
 
 **Webhook:** mount `client.HTTPHandler()` and register it:
 

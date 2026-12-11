@@ -82,6 +82,7 @@ mux := httpsvc.New(httpsvc.Options{
 ```
 
 Series include `bot_sends_total`, `bot_send_latency_seconds`,
-`bot_queue_depth`, `bot_dedup_hits_total`, `bot_rate_limit_waits_total` and
+`bot_queue_depth`, `bot_dedup_hits_total`, `bot_rate_limit_waits_total`,
+`bot_poll_retries_total` and
 `bot_event_webhooks_total` (Prometheus text format). Pass the registry as
 `telegram.Options.Metrics`.

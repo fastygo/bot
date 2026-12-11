@@ -198,3 +198,16 @@ works on any instance). Removed:
 `Tokens.Consume` now returns `link.ErrNoStore` when the tokens were created
 without a store, because single use cannot be enforced without one.
 
+## Polling retries
+
+`core.Pump` and everything built on it (`runtime.Runtime.Run`,
+`telegram.Client.StartPolling`, `telegram.RunPolling`) used to return on the
+first `getUpdates` error. They now retry transient errors with exponential
+backoff and return only on `ctx` cancellation or a fatal error (401, 404,
+other 4xx, webhook 409, `core.Permanent`). If you restarted polling in a loop
+yourself, remove the loop and, if needed, set `PumpOptions.MaxRetries` or
+`OnRetry` through `telegram.Options.Poll` / `runtime.Config.Poll`.
+`telegram.RunPolling` now returns the fatal error instead of `nil`; use
+`client.Poll(ctx)` to get it from a `Client`. Custom `core.UpdateSource`
+implementations should wrap unrecoverable errors with `core.Permanent`.
+
