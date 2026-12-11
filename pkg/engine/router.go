@@ -162,6 +162,17 @@ func ParseCommand(text string) (cmd, payload, mention string) {
 	return line, rest, mention
 }
 
+// StartPayload returns the argument of a /start command ("/start TOKEN" or
+// "/start@bot TOKEN"). ok is false when text is not /start; payload is empty
+// for a bare /start.
+func StartPayload(text string) (payload string, ok bool) {
+	cmd, payload, _ := ParseCommand(text)
+	if cmd != "start" {
+		return "", false
+	}
+	return payload, true
+}
+
 // CommandPayload is the text after "/command".
 func CommandPayload(text string) string {
 	_, payload, _ := ParseCommand(text)

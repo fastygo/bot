@@ -27,14 +27,14 @@ func TestLinkResolveAndMigrate(t *testing.T) {
 		t.Fatalf("%v %+v", ok, got)
 	}
 
-	tok, err := s.IssueStartToken(id, time.Hour)
+	tgID := strconv.FormatInt(111111111, 10)
+	tokens := NewTokens([]byte("secret"), s, time.Hour)
+	tok, err := tokens.Issue(string(id), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	tgID := strconv.FormatInt(111111111, 10)
-	migrated, err := s.MigrateTelegram(tok, tgID)
-	if err != nil || migrated.UserID != id {
-		t.Fatalf("%v %+v", err, migrated)
+	if got, err := tokens.Redeem(tok, identity.ProviderTelegram, tgID, time.Now()); err != nil || got != string(id) {
+		t.Fatalf("%v %q", err, got)
 	}
 	gotID, ok, err = s.Resolve(identity.ProviderTelegram, tgID)
 	if err != nil || !ok || gotID != string(id) {
@@ -47,7 +47,7 @@ func TestLinkResolveAndMigrate(t *testing.T) {
 	if _, ok, _ := s.Resolve(identity.ProviderTelegram, tgID); !ok {
 		t.Fatal("webapp alias")
 	}
-	if _, err := s.MigrateTelegram(tok, tgID); err == nil {
+	if _, err := tokens.Redeem(tok, identity.ProviderTelegram, tgID, time.Now()); err == nil {
 		t.Fatal("token reuse")
 	}
 }

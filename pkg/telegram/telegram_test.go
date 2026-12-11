@@ -487,17 +487,10 @@ func containsAll(got []string, want ...string) bool {
 	return true
 }
 
-func TestDeepLinkAndOnStart(t *testing.T) {
+func TestDeepLink(t *testing.T) {
 	link := DeepLink("example_bot", "abc")
 	if link != "https://t.me/example_bot?start=abc" {
 		t.Fatalf("%s", link)
-	}
-	payload, ok := OnStart("/start abc")
-	if !ok || payload != "abc" {
-		t.Fatalf("%q %v", payload, ok)
-	}
-	if _, ok := OnStart("/help"); ok {
-		t.Fatal("help is not start")
 	}
 }
 
@@ -511,7 +504,7 @@ func TestOnStartLinkMiddleware(t *testing.T) {
 	bot := engine.New(func(_ context.Context, c *engine.Context) error {
 		c.Reply("fallback", nil)
 		return nil
-	}, OnStartLink(tok, store, nil))
+	}, OnStartLink(tok, nil))
 	out, err := bot.Handle(context.Background(), botapi.Update{
 		Message: &botapi.Message{
 			Chat: botapi.Chat{ID: 9, Type: "private"},

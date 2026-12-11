@@ -48,8 +48,12 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 - `github.com/go-telegram/bot` upgraded to v1.31.1 and now used only by
   `telegram.NewGoTelegramBot` and an interop test.
 - `engine.Bot.Handle` returns `[]botapi.Method`.
-- `link.Store.Link(internal, provider, externalID)`; `DeepLink` / `OnStart`
-  moved to `pkg/telegram`.
+- `link.Store.Link(internal, provider, externalID)`; `DeepLink` moved to
+  `pkg/telegram`.
+- Account linking has one flow, `link.Tokens`: `Redeem` binds any provider,
+  `telegram.OnStartLink(tokens, emitter)` handles `/start <token>`, tokens
+  fit 32-character hex user ids, and `Consume` requires a store
+  (`ErrNoStore`) so single use is always enforced.
 - `syncgate` is optional (a nil gate allows sessions) and mutex-protected.
 - Long polling requests `my_chat_member` and `chat_member` by default.
 - Web Push uses `crypto/ecdh` instead of deprecated `crypto/elliptic` APIs.
@@ -57,6 +61,10 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 
 ### Removed
 
+- Second account-linking flow (`MemoryStore.IssueStartToken`,
+  `ConsumeStartToken`, `MigrateTelegram`) and the duplicate `/start` parsers
+  `link.StartPayload` / `telegram.OnStart`; use `link.Tokens` and
+  `engine.StartPayload`.
 - `botapi.OutgoingMessage` and its helpers, `adapter.TelegramAdapter`,
   `adapter.PWAAdapter`, Telegram-only dedup/queue/recipient types.
 - Compatibility aliases `engine.Context.Replies`, `commands.DefaultRegistry`,

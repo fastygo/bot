@@ -1,6 +1,6 @@
 // Package link maps an internal identity onto provider-specific external IDs
-// and issues one-time /start tokens. Telegram deep links (t.me) live in
-// pkg/telegram.
+// and issues single-use account-link tokens (Tokens). Telegram deep links
+// (t.me) and the /start middleware live in pkg/telegram.
 package link
 
 import (
@@ -9,12 +9,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/fastygo/bot/pkg/identity"
 )
@@ -22,18 +21,18 @@ import (
 const (
 	// StartParamMax is the Telegram start parameter length limit.
 	StartParamMax = 64
-	tokenVersion  = 1
+	tokenRaw      = 1 // internal id stored as raw bytes
+	tokenHex      = 2 // lowercase-hex internal id stored decoded (half size)
 	macLen        = 10
 )
 
+// Errors returned by Tokens and Store implementations.
 var (
-	ErrToken        = errors.New("link: invalid or expired token")
-	ErrUsed         = errors.New("link: token already used")
-	ErrLimit        = errors.New("link: start payload exceeds 64 characters")
-	ErrNotFound     = errors.New("link: not found")
-	ErrTokenUsed    = errors.New("link: start token already used")
-	ErrTokenExpired = errors.New("link: start token expired")
-	ErrEmpty        = errors.New("link: empty id")
+	ErrToken   = errors.New("link: invalid or expired token")
+	ErrUsed    = errors.New("link: token already used")
+	ErrLimit   = errors.New("link: start payload exceeds 64 characters")
+	ErrEmpty   = errors.New("link: empty id")
+	ErrNoStore = errors.New("link: tokens need a Store to enforce single use")
 )
 
 // Store maps internal user ids to provider-specific external ids and records used tokens.
@@ -53,7 +52,6 @@ type MemoryStore struct {
 	byIntProv  map[string]map[string]string // internal -> provider -> external
 	identities map[identity.UserID]identity.Identity
 	bindings   map[identity.UserID][]Binding
-	tokens     map[string]startToken
 	used       map[string]time.Time
 }
 
@@ -64,7 +62,6 @@ func NewMemoryStore() *MemoryStore {
 		byIntProv:  make(map[string]map[string]string),
 		identities: make(map[identity.UserID]identity.Identity),
 		bindings:   make(map[identity.UserID][]Binding),
-		tokens:     make(map[string]startToken),
 		used:       make(map[string]time.Time),
 	}
 }
@@ -171,14 +168,19 @@ func (s *MemoryStore) UseNonce(nonce string, exp, now time.Time) (bool, error) {
 	return true, nil
 }
 
-// Tokens issues HMAC-signed, one-time start payloads.
+// Tokens issues and redeems account-link tokens: HMAC-signed, expiring,
+// single-use (enforced through Store.UseNonce) and short enough for a
+// Telegram /start payload. They do not depend on any transport: redeem them
+// from a /start deep link (telegram.OnStartLink), a web page or an API call.
 type Tokens struct {
 	secret []byte
 	store  Store
 	ttl    time.Duration
 }
 
-// NewTokens returns a one-time link token issuer signed with secret.
+// NewTokens returns a link token issuer signed with secret. store records
+// used nonces (and receives bindings in Redeem); it must not be nil. ttl <= 0
+// means 15 minutes.
 func NewTokens(secret []byte, store Store, ttl time.Duration) *Tokens {
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
@@ -188,8 +190,14 @@ func NewTokens(secret []byte, store Store, ttl time.Duration) *Tokens {
 
 // Issue returns a base64url token bound to internalID that fits in 64 chars.
 func (t *Tokens) Issue(internalID string, now time.Time) (string, error) {
-	id := []byte(internalID)
-	if len(id) > 32 {
+	if internalID == "" {
+		return "", ErrEmpty
+	}
+	version, id := byte(tokenRaw), []byte(internalID)
+	if packed, ok := packHex(internalID); ok {
+		version, id = tokenHex, packed
+	}
+	if len(id) > 255 {
 		return "", ErrLimit
 	}
 	nonce := make([]byte, 8)
@@ -198,7 +206,7 @@ func (t *Tokens) Issue(internalID string, now time.Time) (string, error) {
 	}
 	exp := now.Add(t.ttl).Unix()
 	buf := make([]byte, 0, 1+1+len(id)+8+4+macLen)
-	buf = append(buf, tokenVersion, byte(len(id)))
+	buf = append(buf, version, byte(len(id)))
 	buf = append(buf, id...)
 	buf = append(buf, nonce...)
 	var expb [4]byte
@@ -214,13 +222,16 @@ func (t *Tokens) Issue(internalID string, now time.Time) (string, error) {
 	return token, nil
 }
 
-// Consume validates token, marks the nonce used, and returns the internal id.
+// Consume validates token, marks its nonce used, and returns the internal id.
+// It returns ErrToken for malformed, tampered or expired tokens and ErrUsed
+// for a token that was already redeemed.
 func (t *Tokens) Consume(token string, now time.Time) (string, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || len(raw) < 1+1+8+4+macLen {
 		return "", ErrToken
 	}
-	if raw[0] != tokenVersion {
+	version := raw[0]
+	if version != tokenRaw && version != tokenHex {
 		return "", ErrToken
 	}
 	idLen := int(raw[1])
@@ -235,53 +246,53 @@ func (t *Tokens) Consume(token string, now time.Time) (string, error) {
 		return "", ErrToken
 	}
 	id := string(body[2 : 2+idLen])
+	if version == tokenHex {
+		id = hex.EncodeToString(body[2 : 2+idLen])
+	}
 	nonce := body[2+idLen : 2+idLen+8]
 	exp := time.Unix(int64(binary.BigEndian.Uint32(body[2+idLen+8:2+idLen+12])), 0)
 	if !now.Before(exp) {
 		return "", ErrToken
 	}
-	if t.store != nil {
-		first, err := t.store.UseNonce(base64.RawURLEncoding.EncodeToString(nonce), exp, now)
-		if err != nil {
-			return "", err
-		}
-		if !first {
-			return "", ErrUsed
-		}
+	if t.store == nil {
+		return "", ErrNoStore
+	}
+	first, err := t.store.UseNonce(base64.RawURLEncoding.EncodeToString(nonce), exp, now)
+	if err != nil {
+		return "", err
+	}
+	if !first {
+		return "", ErrUsed
 	}
 	return id, nil
 }
 
-// StartPayload extracts the /start argument. Telegram delivers "/start TOKEN"
-// or "/start@bot TOKEN".
-func StartPayload(text string) (string, bool) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return "", false
+// Redeem consumes token and binds (provider, externalID) to the internal id it
+// carries, returning that id. Use it to attach a Telegram account, another
+// device, or any other provider to an existing user.
+func (t *Tokens) Redeem(token, provider, externalID string, now time.Time) (string, error) {
+	internal, err := t.Consume(token, now)
+	if err != nil {
+		return "", err
 	}
-	fields := strings.Fields(text)
-	cmd := fields[0]
-	if i := strings.IndexByte(cmd, '@'); i >= 0 {
-		cmd = cmd[:i]
+	if err := t.store.Link(internal, provider, externalID); err != nil {
+		return "", err
 	}
-	if cmd != "/start" {
-		return "", false
-	}
-	if len(fields) < 2 {
-		return "", true
-	}
-	return fields[1], true
+	return internal, nil
 }
 
-func validStartCharset(s string) bool {
-	for _, r := range s {
-		if r > utf8.RuneSelf {
-			return false
-		}
-		ok := (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-'
-		if !ok {
-			return false
+// packHex returns the bytes of a lowercase, even-length hex id such as
+// identity.NewUserID, so 32-character ids fit in a 64-character token.
+func packHex(id string) ([]byte, bool) {
+	if len(id) == 0 || len(id)%2 != 0 {
+		return nil, false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return nil, false
 		}
 	}
-	return true
+	b, err := hex.DecodeString(id)
+	return b, err == nil
 }

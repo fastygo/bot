@@ -134,7 +134,7 @@ store.Link(internalUserID, "telegram", telegramUserID)
 store.Link(internalUserID, "webapp", telegramUserID) // canonicalizes to telegram
 ```
 
-Migrate PWA → Telegram: `IssueStartToken` + `telegram.DeepLink` + `MigrateTelegram`.
+Migrate PWA → Telegram: `link.Tokens.Issue` + `telegram.DeepLink` + `telegram.OnStartLink` (see below).
 
 Local chat IDs occupy `[1<<52, 1<<53)`. Do not persist them as Telegram ids.
 
@@ -180,3 +180,21 @@ b, err := bot.New("123:secret", bot.WithServerURL(srv.URL))
 
 `telegram.DeliveryChannel.SendTo` now has the named type `telegram.SenderFunc`
 (same signature).
+
+## One account-linking flow
+
+`link.Tokens` is the only linking mechanism (signed, expiring, single-use,
+works on any instance). Removed:
+
+| Removed | Use instead |
+| --- | --- |
+| `link.MemoryStore.IssueStartToken(internal, ttl)` | `link.NewTokens(secret, store, ttl).Issue(string(internal), now)` |
+| `link.MemoryStore.ConsumeStartToken(token)` | `tokens.Consume(token, now)` |
+| `link.MemoryStore.MigrateTelegram(token, tgID)` | `tokens.Redeem(token, identity.ProviderTelegram, tgID, now)` or `telegram.OnStartLink` |
+| `link.ErrNotFound`, `ErrTokenUsed`, `ErrTokenExpired` | `link.ErrToken` (invalid/expired), `link.ErrUsed` |
+| `link.StartPayload(text)`, `telegram.OnStart(text)` | `engine.StartPayload(text)` |
+| `telegram.OnStartLink(tokens, store, em)` | `telegram.OnStartLink(tokens, em)` (the store comes from `tokens`) |
+
+`Tokens.Consume` now returns `link.ErrNoStore` when the tokens were created
+without a store, because single use cannot be enforced without one.
+

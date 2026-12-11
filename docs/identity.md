@@ -34,27 +34,43 @@ auth, err := identity.NewAuthenticator([]byte(os.Getenv("SESSION_SECRET")), 30*2
 
 Use a long random secret (32+ bytes) and keep it stable across restarts.
 
-## Linking a Telegram account
+## Linking accounts
 
-Signed tokens fit the 64-character `/start` payload limit
-(`link.StartParamMax`):
+There is one linking flow: `link.Tokens`. A token is HMAC-signed, expires
+(TTL, default 15 minutes), is single-use (its nonce is recorded through
+`Store.UseNonce`) and fits the 64-character `/start` payload limit
+(`link.StartParamMax`). It carries the internal user id, so verification needs
+only the secret and the store; any instance can redeem it. Internal ids up to
+24 bytes, or lowercase-hex ids up to 48 characters such as
+`identity.NewUserID()`, fit.
 
 ```go
 tokens := link.NewTokens([]byte(os.Getenv("LINK_HMAC_SECRET")), store, 15*time.Minute)
 token, err := tokens.Issue(internalID, time.Now())
-url := telegram.DeepLink("my_bot", token) // https://t.me/my_bot?start=<token>
+```
 
-bot := engine.New(handler, telegram.OnStartLink(tokens, store, emitter))
+**Telegram deep link.** Send the user
+`telegram.DeepLink("my_bot", token)` (`https://t.me/my_bot?start=<token>`) and
+add the middleware:
+
+```go
+bot := engine.New(handler, telegram.OnStartLink(tokens, emitter))
 ```
 
 When the user opens the link, Telegram sends `/start <token>`;
-`OnStartLink` verifies it, consumes it once, and binds the Telegram user id to
-the same internal user, replies "Account linked." and emits `account.linked`
-if an emitter is set. Invalid or expired tokens fall through to your `/start`
-handler.
+`OnStartLink` redeems it, binds the Telegram user id to the same internal user,
+replies "Account linked." and emits `account.linked` if an emitter is set.
+Invalid, expired or reused tokens fall through to your `/start` handler.
 
-`link.MemoryStore.IssueStartToken` / `MigrateTelegram` provide the same flow
-for the in-memory store used by the local hub.
+**Any other channel.** Redeem the token yourself, for example from a web page
+or an API call:
+
+```go
+internalID, err := tokens.Redeem(token, identity.ProviderTelegram, "123456789", time.Now())
+```
+
+`engine.StartPayload(text)` extracts the `/start` argument (also
+`/start@bot TOKEN`) if you handle `/start` yourself.
 
 ## Telegram Mini Apps and Login Widget
 

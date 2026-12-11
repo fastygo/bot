@@ -98,7 +98,7 @@ another Bot API server, including a `pkg/local` hub.
    `telegram.NewClient(token, gate, bot, opts)`.
 5. Let existing users link accounts: issue a one-time token, send them
    `telegram.DeepLink("my_bot", token)`, and add
-   `telegram.OnStartLink(tokens, store, events)` middleware. See
+   `telegram.OnStartLink(tokens, events)` middleware. See
    [identity.md](identity.md).
 
 Both transports can run side by side for the same bot during a transition.

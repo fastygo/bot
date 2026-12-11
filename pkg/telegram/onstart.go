@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
@@ -11,23 +12,24 @@ import (
 	"github.com/fastygo/bot/pkg/link"
 )
 
-// OnStartLink is engine middleware that consumes /start <token> and binds
-// the Telegram user id to the internal id encoded in the token.
-func OnStartLink(tokens *link.Tokens, store link.Store, em events.Emitter) engine.Middleware {
+// OnStartLink is engine middleware that redeems /start <token> (see
+// link.Tokens) and binds the sender's Telegram user id to the internal user
+// in the token. It replies "Account linked." and emits account.linked on em
+// (may be nil). Other updates, bare /start and invalid, expired or reused
+// tokens go to the next handler.
+func OnStartLink(tokens *link.Tokens, em events.Emitter) engine.Middleware {
 	return func(next engine.Handler) engine.Handler {
 		return func(ctx context.Context, c *engine.Context) error {
-			payload, isStart := link.StartPayload(c.Text)
+			payload, isStart := engine.StartPayload(c.Text)
 			if !isStart || payload == "" || tokens == nil || c.From == nil {
 				return next(ctx, c)
 			}
-			internal, err := tokens.Consume(payload, time.Now())
-			if err != nil {
+			internal, err := tokens.Redeem(payload, identity.ProviderTelegram, strconv.FormatInt(c.From.ID, 10), time.Now())
+			if errors.Is(err, link.ErrToken) || errors.Is(err, link.ErrUsed) {
 				return next(ctx, c)
 			}
-			if store != nil {
-				if err := store.Link(internal, identity.ProviderTelegram, strconv.FormatInt(c.From.ID, 10)); err != nil {
-					return err
-				}
+			if err != nil {
+				return err
 			}
 			events.Emit(em, ctx, events.Event{
 				Type:     events.TypeAccountLinked,

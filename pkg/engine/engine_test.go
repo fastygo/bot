@@ -252,3 +252,23 @@ func TestReplyHTMLAndCaptionFallback(t *testing.T) {
 		t.Fatalf("unexpected: %+v", out)
 	}
 }
+
+func TestStartPayload(t *testing.T) {
+	cases := []struct {
+		text    string
+		payload string
+		ok      bool
+	}{
+		{"/start ab_c", "ab_c", true},
+		{"/start@MyBot tok", "tok", true},
+		{"/start", "", true},
+		{"/help x", "", false},
+		{"hello", "", false},
+	}
+	for _, tc := range cases {
+		p, ok := StartPayload(tc.text)
+		if p != tc.payload || ok != tc.ok {
+			t.Fatalf("%q: got %q %v", tc.text, p, ok)
+		}
+	}
+}
