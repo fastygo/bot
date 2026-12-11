@@ -5,7 +5,7 @@ go 1.25.0
 require github.com/fastygo/panel v0.0.0
 
 require (
-	github.com/go-telegram/bot v1.23.0
+	github.com/go-telegram/bot v1.31.1
 	github.com/jackc/pgx/v5 v5.10.0
 	modernc.org/sqlite v1.56.0
 )

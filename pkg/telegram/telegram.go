@@ -3,7 +3,10 @@ package telegram
 
 import (
 	"context"
+	"crypto/subtle"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"time"
@@ -16,6 +19,8 @@ import (
 	"github.com/go-telegram/bot/models"
 )
 
+const maxWebhookBody = 10 << 20 // 10 MiB
+
 // MapUpdate converts a Telegram update without exposing transport types to the engine.
 func MapUpdate(update *models.Update) botapi.Update {
 	if update == nil {
@@ -24,10 +29,11 @@ func MapUpdate(update *models.Update) botapi.Update {
 	out := botapi.Update{UpdateID: update.ID, Message: mapMessage(update.Message)}
 	if query := update.CallbackQuery; query != nil {
 		out.CallbackQuery = &botapi.CallbackQuery{
-			ID:      query.ID,
-			From:    mapUser(query.From),
-			Data:    query.Data,
-			Message: mapMaybeInaccessibleMessage(query.Message),
+			ID:              query.ID,
+			From:            mapUser(query.From),
+			Data:            query.Data,
+			Message:         mapMaybeInaccessibleMessage(query.Message),
+			InlineMessageID: query.InlineMessageID,
 		}
 	}
 	if query := update.InlineQuery; query != nil {
@@ -59,14 +65,26 @@ func mapMessage(message *models.Message) *botapi.Message {
 		Chat:      mapChat(message.Chat),
 		From:      mapUserPtr(message.From),
 		Text:      message.Text,
+		Caption:   message.Caption,
+		Photo:     mapPhotoSizes(message.Photo),
+		Document:  mapDocument(message.Document),
+		Video:     mapVideo(message.Video),
+		Audio:     mapAudio(message.Audio),
+		Voice:     mapVoice(message.Voice),
 	}
 }
 
 func mapMaybeInaccessibleMessage(message models.MaybeInaccessibleMessage) *botapi.Message {
-	if message.Message == nil {
-		return nil
+	if message.Message != nil {
+		return mapMessage(message.Message)
 	}
-	return mapMessage(message.Message)
+	if inac := message.InaccessibleMessage; inac != nil {
+		return &botapi.Message{
+			MessageID: int64(inac.MessageID),
+			Chat:      mapChat(inac.Chat),
+		}
+	}
+	return nil
 }
 
 func mapChat(chat models.Chat) botapi.Chat {
@@ -92,51 +110,77 @@ func mapUser(user models.User) botapi.User {
 	}
 }
 
-// ApplyOutgoing performs the corresponding Telegram API calls for portable replies.
-func ApplyOutgoing(ctx context.Context, bot *tgbot.Bot, outgoing []botapi.OutgoingMessage) error {
-	for _, out := range outgoing {
-		kind := out.Kind
-		if kind == "" {
-			kind = botapi.OutgoingMessageKind
-		}
-		switch kind {
-		case botapi.OutgoingMessageKind:
-			if _, err := bot.SendMessage(ctx, &tgbot.SendMessageParams{
-				ChatID:      int64(out.ChatID),
-				Text:        out.Text,
-				ReplyMarkup: mapReplyMarkup(out.ReplyMarkup),
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingAnswerCallbackKind:
-			if _, err := bot.AnswerCallbackQuery(ctx, &tgbot.AnswerCallbackQueryParams{
-				CallbackQueryID: out.CallbackQueryID,
-				Text:            out.Text,
-				ShowAlert:       out.ShowAlert,
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingEditMessageKind:
-			if _, err := bot.EditMessageText(ctx, &tgbot.EditMessageTextParams{
-				ChatID:      int64(out.ChatID),
-				MessageID:   int(out.MessageID),
-				Text:        out.Text,
-				ReplyMarkup: mapReplyMarkup(out.ReplyMarkup),
-			}); err != nil {
-				return err
-			}
-		case botapi.OutgoingChatActionKind:
-			if _, err := bot.SendChatAction(ctx, &tgbot.SendChatActionParams{
-				ChatID: int64(out.ChatID),
-				Action: models.ChatAction(out.ChatAction),
-			}); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("telegram: unsupported outgoing kind %q", kind)
+func mapPhotoSizes(sizes []models.PhotoSize) []botapi.PhotoSize {
+	if len(sizes) == 0 {
+		return nil
+	}
+	out := make([]botapi.PhotoSize, len(sizes))
+	for i, size := range sizes {
+		out[i] = botapi.PhotoSize{
+			FileID:       size.FileID,
+			FileUniqueID: size.FileUniqueID,
+			Width:        size.Width,
+			Height:       size.Height,
+			FileSize:     int64(size.FileSize),
 		}
 	}
-	return nil
+	return out
+}
+
+func mapDocument(doc *models.Document) *botapi.Document {
+	if doc == nil {
+		return nil
+	}
+	return &botapi.Document{
+		FileID:       doc.FileID,
+		FileUniqueID: doc.FileUniqueID,
+		FileName:     doc.FileName,
+		MimeType:     doc.MimeType,
+		FileSize:     doc.FileSize,
+	}
+}
+
+func mapVideo(video *models.Video) *botapi.Video {
+	if video == nil {
+		return nil
+	}
+	return &botapi.Video{
+		FileID:       video.FileID,
+		FileUniqueID: video.FileUniqueID,
+		Width:        video.Width,
+		Height:       video.Height,
+		Duration:     video.Duration,
+		MimeType:     video.MimeType,
+		FileSize:     video.FileSize,
+	}
+}
+
+func mapAudio(audio *models.Audio) *botapi.Audio {
+	if audio == nil {
+		return nil
+	}
+	return &botapi.Audio{
+		FileID:       audio.FileID,
+		FileUniqueID: audio.FileUniqueID,
+		Duration:     audio.Duration,
+		Performer:    audio.Performer,
+		Title:        audio.Title,
+		MimeType:     audio.MimeType,
+		FileSize:     audio.FileSize,
+	}
+}
+
+func mapVoice(voice *models.Voice) *botapi.Voice {
+	if voice == nil {
+		return nil
+	}
+	return &botapi.Voice{
+		FileID:       voice.FileID,
+		FileUniqueID: voice.FileUniqueID,
+		Duration:     voice.Duration,
+		MimeType:     voice.MimeType,
+		FileSize:     voice.FileSize,
+	}
 }
 
 func mapReplyMarkup(markup *botapi.ReplyMarkup) models.ReplyMarkup {
@@ -192,6 +236,9 @@ func New(gate *syncgate.Gate, engineBot *engine.Bot) *Transport {
 }
 
 func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.Update) error {
+	if t == nil {
+		return fmt.Errorf("telegram: nil transport")
+	}
 	replies, err := t.adapter.HandleUpdate(ctx, t.engine, t.gate, MapUpdate(update))
 	if err != nil {
 		return err
@@ -200,22 +247,58 @@ func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.
 }
 
 func (t *Transport) handler(ctx context.Context, bot *tgbot.Bot, update *models.Update) {
+	var updateID int64
+	if update != nil {
+		updateID = update.ID
+	}
+	defer func() {
+		if rec := recover(); rec != nil {
+			slog.Error("telegram handler panic", "panic", rec, "update_id", updateID)
+		}
+	}()
+	if update == nil {
+		slog.Error("telegram update", "error", "nil update")
+		return
+	}
 	if err := t.Process(ctx, bot, update); err != nil {
-		slog.Error("telegram update", "error", err, "update_id", update.ID)
+		slog.Error("telegram update", "error", redactSecrets(err.Error()), "update_id", updateID)
 	}
 }
 
-func newBot(token string, transport *Transport) (*tgbot.Bot, error) {
-	return tgbot.New(token,
+func libraryErrorsHandler(err error) {
+	if err == nil {
+		return
+	}
+	slog.Error("telegram", "error", redactSecrets(err.Error()))
+}
+
+func newBot(token string, transport *Transport, opt options) (*tgbot.Bot, error) {
+	botOpts := []tgbot.Option{
 		tgbot.WithNotAsyncHandlers(),
 		tgbot.WithDefaultHandler(transport.handler),
-	)
+		tgbot.WithErrorsHandler(libraryErrorsHandler),
+		tgbot.WithAllowedUpdates(opt.allowedUpdates),
+		tgbot.WithWorkers(opt.workers),
+	}
+	if opt.skipGetMe {
+		botOpts = append(botOpts, tgbot.WithSkipGetMe())
+	}
+	if opt.secretToken != "" {
+		botOpts = append(botOpts, tgbot.WithWebhookSecretToken(opt.secretToken))
+	}
+	return tgbot.New(token, botOpts...)
 }
 
 // RunPolling starts Telegram long polling and returns when ctx is canceled.
-func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot) error {
+// Start waits for in-flight handlers (go-telegram/bot v1.30+). Optional
+// Option values configure allowed_updates, workers, and GetMe.
+func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBot *engine.Bot, opts ...Option) error {
+	if ctx == nil {
+		return fmt.Errorf("telegram: nil context")
+	}
+	cfg := applyOptions(opts)
 	transport := New(gate, engineBot)
-	bot, err := newBot(token, transport)
+	bot, err := newBot(token, transport, cfg)
 	if err != nil {
 		return err
 	}
@@ -224,10 +307,68 @@ func RunPolling(ctx context.Context, token string, gate *syncgate.Gate, engineBo
 }
 
 // WebhookHandler creates a Telegram webhook handler backed by the shared engine.
-func WebhookHandler(token string, gate *syncgate.Gate, engineBot *engine.Bot) (http.Handler, error) {
-	bot, err := newBot(token, New(gate, engineBot))
+// Updates are processed on the HTTP request goroutine (no StartWebhook), so the
+// request context is honored and Telegram is not answered 503 just because
+// library workers have not started. Optional Option values set secret_token
+// and worker concurrency.
+func WebhookHandler(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts ...Option) (http.Handler, error) {
+	cfg := applyOptions(opts)
+	transport := New(gate, engineBot)
+	bot, err := newBot(token, transport, cfg)
 	if err != nil {
 		return nil, err
 	}
-	return bot.WebhookHandler(), nil
+	return &webhookServer{
+		bot:       bot,
+		transport: transport,
+		secret:    cfg.secretToken,
+		sem:       make(chan struct{}, cfg.workers),
+	}, nil
+}
+
+type webhookServer struct {
+	bot       *tgbot.Bot
+	transport *Transport
+	secret    string
+	sem       chan struct{}
+}
+
+func (s *webhookServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.secret != "" {
+		got := r.Header.Get("X-Telegram-Bot-Api-Secret-Token")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.secret)) != 1 {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+	}
+	if s.sem != nil {
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		case <-r.Context().Done():
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhookBody+1))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if len(body) > maxWebhookBody {
+		http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	var update models.Update
+	if err := json.Unmarshal(body, &update); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+
+	if err := s.transport.Process(r.Context(), s.bot, &update); err != nil {
+		slog.Error("telegram webhook update", "error", redactSecrets(err.Error()), "update_id", update.ID)
+		// Match polling: the update is accepted; retries belong to ApplyOutgoing.
+	}
 }

@@ -17,6 +17,7 @@ type Message struct {
 	Chat      Chat        `json:"chat"`
 	From      *User       `json:"from,omitempty"`
 	Text      string      `json:"text,omitempty"`
+	Caption   string      `json:"caption,omitempty"`
 	Photo     []PhotoSize `json:"photo,omitempty"`
 	Document  *Document   `json:"document,omitempty"`
 	Video     *Video      `json:"video,omitempty"`
@@ -74,10 +75,11 @@ type Voice struct {
 }
 
 type CallbackQuery struct {
-	ID      string   `json:"id"`
-	From    User     `json:"from"`
-	Message *Message `json:"message,omitempty"`
-	Data    string   `json:"data,omitempty"`
+	ID              string   `json:"id"`
+	From            User     `json:"from"`
+	Message         *Message `json:"message,omitempty"`
+	InlineMessageID string   `json:"inline_message_id,omitempty"`
+	Data            string   `json:"data,omitempty"`
 }
 
 // InlineQuery is reserved for the portable inline-query workflow.
@@ -134,29 +136,58 @@ type OutgoingKind string
 const (
 	OutgoingMessageKind        OutgoingKind = "message"
 	OutgoingPhotoKind          OutgoingKind = "photo"
+	OutgoingDocumentKind       OutgoingKind = "document"
+	OutgoingVideoKind          OutgoingKind = "video"
 	OutgoingAnswerCallbackKind OutgoingKind = "answer_callback_query"
 	OutgoingEditMessageKind    OutgoingKind = "edit_message_text"
 	OutgoingChatActionKind     OutgoingKind = "send_chat_action"
+)
+
+// ParseMode values accepted by Telegram send/edit methods.
+const (
+	ParseModeHTML       = "HTML"
+	ParseModeMarkdown   = "Markdown"
+	ParseModeMarkdownV2 = "MarkdownV2"
 )
 
 // ChatID keeps the Telegram-shaped target while remaining portable across adapters.
 type ChatID int64
 
 type OutgoingMessage struct {
-	Kind            OutgoingKind   `json:"kind,omitempty"`
-	ChatID          ChatID         `json:"chat_id,omitempty"`
-	MessageID       int64          `json:"message_id,omitempty"`
-	Text            string         `json:"text,omitempty"`
-	ReplyMarkup     *ReplyMarkup   `json:"reply_markup,omitempty"`
-	CallbackQueryID string         `json:"callback_query_id,omitempty"`
-	ShowAlert       bool           `json:"show_alert,omitempty"`
-	ChatAction      string         `json:"chat_action,omitempty"`
-	Photo           *OutgoingPhoto `json:"photo,omitempty"`
+	Kind            OutgoingKind      `json:"kind,omitempty"`
+	ChatID          ChatID            `json:"chat_id,omitempty"`
+	MessageID       int64             `json:"message_id,omitempty"`
+	InlineMessageID string            `json:"inline_message_id,omitempty"`
+	Text            string            `json:"text,omitempty"`
+	ParseMode       string            `json:"parse_mode,omitempty"`
+	ReplyMarkup     *ReplyMarkup      `json:"reply_markup,omitempty"`
+	CallbackQueryID string            `json:"callback_query_id,omitempty"`
+	ShowAlert       bool              `json:"show_alert,omitempty"`
+	ChatAction      string            `json:"chat_action,omitempty"`
+	Photo           *OutgoingPhoto    `json:"photo,omitempty"`
+	Document        *OutgoingDocument `json:"document,omitempty"`
+	Video           *OutgoingVideo    `json:"video,omitempty"`
 }
 
-// OutgoingPhoto identifies a photo prepared for a future transport mapping.
+// OutgoingPhoto identifies a photo to send.
 // Exactly one of FileID or URL should be supplied by a caller.
 type OutgoingPhoto struct {
+	FileID  string `json:"file_id,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Caption string `json:"caption,omitempty"`
+}
+
+// OutgoingDocument identifies a document to send.
+// Exactly one of FileID or URL should be supplied by a caller.
+type OutgoingDocument struct {
+	FileID  string `json:"file_id,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Caption string `json:"caption,omitempty"`
+}
+
+// OutgoingVideo identifies a video to send.
+// Exactly one of FileID or URL should be supplied by a caller.
+type OutgoingVideo struct {
 	FileID  string `json:"file_id,omitempty"`
 	URL     string `json:"url,omitempty"`
 	Caption string `json:"caption,omitempty"`
@@ -192,4 +223,48 @@ func EditMessageText(chatID ChatID, messageID int64, text string, markup *ReplyM
 
 func SendChatAction(chatID ChatID, action string) OutgoingMessage {
 	return OutgoingMessage{Kind: OutgoingChatActionKind, ChatID: chatID, ChatAction: action}
+}
+
+func SendPhoto(chatID ChatID, photo OutgoingPhoto, markup *ReplyMarkup) OutgoingMessage {
+	p := photo
+	return OutgoingMessage{
+		Kind:        OutgoingPhotoKind,
+		ChatID:      chatID,
+		Text:        photo.Caption,
+		ReplyMarkup: markup,
+		Photo:       &p,
+	}
+}
+
+func SendDocument(chatID ChatID, document OutgoingDocument, markup *ReplyMarkup) OutgoingMessage {
+	d := document
+	return OutgoingMessage{
+		Kind:        OutgoingDocumentKind,
+		ChatID:      chatID,
+		Text:        document.Caption,
+		ReplyMarkup: markup,
+		Document:    &d,
+	}
+}
+
+func SendVideo(chatID ChatID, video OutgoingVideo, markup *ReplyMarkup) OutgoingMessage {
+	v := video
+	return OutgoingMessage{
+		Kind:        OutgoingVideoKind,
+		ChatID:      chatID,
+		Text:        video.Caption,
+		ReplyMarkup: markup,
+		Video:       &v,
+	}
+}
+
+// EditInlineMessageText edits a message addressed by inline_message_id
+// (inline mode, or callback_query_mode=inline since Bot API 10.5).
+func EditInlineMessageText(inlineMessageID, text string, markup *ReplyMarkup) OutgoingMessage {
+	return OutgoingMessage{
+		Kind:            OutgoingEditMessageKind,
+		InlineMessageID: inlineMessageID,
+		Text:            text,
+		ReplyMarkup:     markup,
+	}
 }
