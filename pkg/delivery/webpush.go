@@ -1,3 +1,8 @@
+//go:build webpush
+
+// Web Push is frozen: it is compiled only with -tags webpush, is not wired
+// into the examples, and has not been tested against live push services.
+
 package delivery
 
 import (

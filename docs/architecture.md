@@ -70,7 +70,7 @@ flowchart TB
   imported by the engine. `github.com/go-telegram/bot` is used only by
   `telegram.NewGoTelegramBot` and an interop test.
 - No process-wide globals: every component is constructed and injected.
-- Stores (`link.Store`, `reliability.InactiveStore`, `delivery.PushStore`,
+- Stores (`link.Store`, `reliability.InactiveStore`, `delivery.PushStore` (Web Push, frozen),
   `sendapi.IdempotencyStore`, `records.Store`) are interfaces with in-memory
   implementations; production apps provide durable ones.
 - Optional features are opt-in through options; zero values are safe.

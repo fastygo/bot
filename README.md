@@ -30,8 +30,8 @@ transport swap, not a rewrite.
 - **Identity across channels** — internal user ids bound to providers
   (`local`, `telegram`), `/start <token>` account linking, Mini App `initData`
   and Login Widget validation.
-- **Multi-channel delivery** — one message to SSE, Telegram or Web Push (VAPID)
-  with fallback and graceful degradation.
+- **Multi-channel delivery** — one message to SSE or Telegram with fallback
+  and graceful degradation (Web Push is frozen, opt-in via `-tags webpush`).
 - **Integrations** — HMAC-signed outbound events, inbound `POST /v1/send` with
   idempotency, Prometheus metrics, `/healthz` and `/readyz`.
 - **Small footprint** — stdlib HTTP and crypto; no globals; every store is an
@@ -129,7 +129,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 | [`pkg/identity`](pkg/identity) | Internal user ids, local chat id range, HMAC sessions |
 | [`pkg/link`](pkg/link) | Provider bindings and one-time `/start` link tokens |
 | [`pkg/webapp`](pkg/webapp) | Mini App `initData` and Login Widget validation, middleware |
-| [`pkg/delivery`](pkg/delivery) | Channel-agnostic delivery: SSE, Telegram, Web Push |
+| [`pkg/delivery`](pkg/delivery) | Channel-agnostic delivery: SSE, Telegram (Web Push frozen, `-tags webpush`) |
 | [`pkg/events`](pkg/events) | Signed outbound integration webhooks |
 | [`pkg/sendapi`](pkg/sendapi) | Inbound `POST /v1/send` (HMAC or bearer, idempotency) |
 | [`pkg/httpsig`](pkg/httpsig) | HMAC-SHA256 request signing |

@@ -10,7 +10,6 @@ Build a `delivery.Message` once and let the router pick a channel:
 sse := delivery.NewSSEHub()
 sse.Auth = auth // identity.Authenticator; SSE requires a session
 
-vapid, _ := delivery.GenerateVAPIDKeys("mailto:ops@example.com")
 router := delivery.NewRouter(
 	sse,
 	&telegram.DeliveryChannel{
@@ -18,7 +17,6 @@ router := delivery.NewRouter(
 		Identity: linkStore,
 		Active:   telegram.InactiveActive(client.Pipeline().Inactive),
 	},
-	&delivery.WebPushChannel{Store: delivery.NewMemoryPushStore(), VAPID: vapid},
 )
 router.Presence = myPresence // optional: prefer SSE when the user is online
 
@@ -27,14 +25,27 @@ err := router.Deliver(ctx, internalUserID, delivery.Message{Text: "Your order sh
 
 - Channels are tried in order; a user with a live SSE stream gets SSE first
   when `Presence` reports it.
-- Content is degraded to what the channel supports (`Degrade`): Web Push is
-  text only, media falls back to caption/text.
+- Content is degraded to what the channel supports (`Degrade`): media falls
+  back to caption/text on text-only channels.
 - `delivery.ToMethods(msg, chatID)` converts a message to Bot API methods.
 - SSE supports `Last-Event-ID` resume and heartbeats.
-- Web Push implements RFC 8291 encryption and VAPID (RFC 8292). Share
-  `vapid.PublicUncompressed()` (base64url) with the browser as
-  `applicationServerKey`. It has not yet been tested against live FCM or
-  Mozilla push services.
+
+### Web Push (frozen)
+
+Web Push is **frozen / experimental**: it is not part of the default build,
+not wired into the examples, and not tested against live FCM or Mozilla push
+services. The code (`WebPushChannel`, `PushStore`, `GenerateVAPIDKeys`; RFC
+8291 encryption, VAPID RFC 8292) is kept and compiled only with the
+`webpush` build tag:
+
+```sh
+go build -tags webpush ./...
+make test-webpush
+```
+
+With the tag, add `&delivery.WebPushChannel{Store: ..., VAPID: vapid}` to the
+router and share `vapid.PublicUncompressed()` (base64url) with the browser as
+`applicationServerKey`. Its API may change before it is unfrozen.
 
 ## Inbound send API (`pkg/sendapi`)
 

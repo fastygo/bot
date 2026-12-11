@@ -31,8 +31,8 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
   `telegram.DeepLink` and `telegram.OnStartLink`.
 - `pkg/webapp`: Mini App `initData` (HMAC and Ed25519) and Login Widget
   validation, HTTP middleware, `web_app` buttons and menu button.
-- `pkg/delivery`: one message to SSE, Telegram or Web Push (VAPID, RFC 8291)
-  with fallback and degradation.
+- `pkg/delivery`: one message to SSE or Telegram with fallback and
+  degradation. Web Push (VAPID, RFC 8291) is included but frozen.
 - Integrations: signed outbound events (`pkg/events`), inbound
   `POST /v1/send` with idempotency (`pkg/sendapi`), Prometheus metrics,
   `/healthz` and `/readyz` (`pkg/metrics`, `pkg/httpsvc`).
@@ -65,6 +65,8 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 - `syncgate` is optional (a nil gate allows sessions) and mutex-protected.
 - Long polling requests `my_chat_member` and `chat_member` by default.
 - Web Push uses `crypto/ecdh` instead of deprecated `crypto/elliptic` APIs.
+- Web Push is frozen: built only with `-tags webpush`, not wired into the
+  examples, docs marked experimental.
 - Internal planning notes replaced by `docs/`; ADRs moved to `docs/adr`.
 
 ### Removed

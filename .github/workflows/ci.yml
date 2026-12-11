@@ -57,6 +57,10 @@ jobs:
         working-directory: bot
         run: go test -race ./...
 
+      - name: Web Push (frozen, -tags webpush)
+        working-directory: bot
+        run: make test-webpush
+
   lint:
     runs-on: ubuntu-latest
     steps:

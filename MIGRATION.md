@@ -211,3 +211,10 @@ yourself, remove the loop and, if needed, set `PumpOptions.MaxRetries` or
 `client.Poll(ctx)` to get it from a `Client`. Custom `core.UpdateSource`
 implementations should wrap unrecoverable errors with `core.Permanent`.
 
+## Web Push is opt-in
+
+`delivery.WebPushChannel`, `PushStore`, `MemoryPushStore`,
+`PushSubscription`, `VAPIDKeys` and `GenerateVAPIDKeys` now compile only with
+`-tags webpush`. The feature is frozen; if you use it, add the tag to your
+build. `delivery.WebPush` (the channel name) is unchanged.
+

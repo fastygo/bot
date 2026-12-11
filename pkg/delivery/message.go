@@ -1,6 +1,10 @@
 // Package delivery is a channel-agnostic outbound envelope: one Message is
-// built once and sent through Channel implementations (Telegram, Web Push, SSE)
-// with graceful degradation.
+// built once and sent through Channel implementations (SSE here, Telegram in
+// pkg/telegram) with graceful degradation.
+//
+// Web Push (VAPID, RFC 8291) is frozen: it is compiled only with the
+// "webpush" build tag (go build -tags webpush) and is not wired anywhere by
+// default.
 package delivery
 
 import (
@@ -14,7 +18,7 @@ type Name string
 
 const (
 	Telegram Name = "telegram"
-	WebPush  Name = "webpush"
+	WebPush  Name = "webpush" // frozen; implementation needs -tags webpush
 	SSE      Name = "sse"
 )
 

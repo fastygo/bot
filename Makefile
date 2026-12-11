@@ -26,10 +26,16 @@ lint: ## go vet + staticcheck + gofmt check
 	@test -z "$$(gofmt -l $$(git ls-files '*.go'))" || (echo "gofmt needed:"; gofmt -l $$(git ls-files '*.go'); exit 1)
 	$(GO) vet $(PKGS)
 	$(STATICCHECK) $(PKGS)
+	$(STATICCHECK) -tags webpush ./pkg/delivery
 
 .PHONY: test
 test: ## Run tests
 	$(GO) test $(PKGS)
+
+.PHONY: test-webpush
+test-webpush: ## Vet and test the frozen Web Push code (-tags webpush)
+	$(GO) vet -tags webpush ./pkg/delivery
+	$(GO) test -tags webpush ./pkg/delivery
 
 .PHONY: race
 race: ## Run tests with the race detector
@@ -53,4 +59,4 @@ run-minimal: ## Run the minimal in-process example
 	$(GO) run ./examples/minimal
 
 .PHONY: check
-check: lint test race ## Everything CI runs
+check: lint test race test-webpush ## Everything CI runs
