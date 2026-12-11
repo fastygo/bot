@@ -29,6 +29,8 @@ type Config struct {
 	// OnUpdate is called after dedup, before the engine. Use it for
 	// transport-specific update side effects (e.g. telegram my_chat_member).
 	OnUpdate func(botapi.Update)
+	// OnDedup is called when Accept drops a duplicate update_id.
+	OnDedup func(botapi.Update)
 	// AsyncQueue, when true, enqueues outgoing methods instead of sending
 	// inline. Caller should run Pipeline.RunQueue alongside Run.
 	AsyncQueue bool
@@ -51,6 +53,9 @@ func New(cfg Config) *Runtime {
 
 func (rt *Runtime) Handle(ctx context.Context, u botapi.Update) error {
 	if rt.cfg.Pipeline != nil && !rt.cfg.Pipeline.Accept(u) {
+		if rt.cfg.OnDedup != nil {
+			rt.cfg.OnDedup(u)
+		}
 		return nil
 	}
 	if rt.cfg.OnUpdate != nil {

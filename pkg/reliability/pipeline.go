@@ -64,10 +64,38 @@ func (p *Pipeline) Send(ctx context.Context, sender core.Sender, m botapi.Method
 
 // Enqueue pushes a method onto the priority queue.
 func (p *Pipeline) Enqueue(m botapi.Method) {
+	p.EnqueuePriority(m, PriorityOf(m))
+}
+
+// EnqueuePriority pushes a method at an explicit priority.
+func (p *Pipeline) EnqueuePriority(m botapi.Method, pri Priority) {
 	if p == nil || p.Queue == nil {
 		return
 	}
-	p.Queue.Push(m)
+	p.Queue.PushPriority(m, pri)
+}
+
+// Drain closes the queue and sends remaining methods until empty or ctx is done.
+func (p *Pipeline) Drain(ctx context.Context, sender core.Sender) error {
+	if p == nil || p.Queue == nil {
+		return nil
+	}
+	p.Queue.Close()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		m, ok := p.Queue.Pop(ctx)
+		if !ok {
+			return ctx.Err()
+		}
+		if _, err := p.Send(ctx, sender, m); err != nil && err != ErrRecipientInactive {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			_ = err
+		}
+	}
 }
 
 // RunQueue pops the send queue and delivers through Send until ctx is done.

@@ -106,7 +106,7 @@ func (s *SendMessage) UnmarshalJSON(data []byte) error {
 // EditMessageText https://core.telegram.org/bots/api#editmessagetext
 type EditMessageText struct {
 	BusinessConnectionID string              `json:"business_connection_id,omitempty"`
-	ChatID               ChatID              `json:"chat_id,omitempty"`
+	ChatID               ChatID              `json:"chat_id,omitzero"`
 	MessageID            int64               `json:"message_id,omitempty"`
 	InlineMessageID      string              `json:"inline_message_id,omitempty"`
 	Text                 string              `json:"text"`
@@ -149,7 +149,7 @@ func (s *EditMessageText) UnmarshalJSON(data []byte) error {
 // EditMessageReplyMarkup https://core.telegram.org/bots/api#editmessagereplymarkup
 type EditMessageReplyMarkup struct {
 	BusinessConnectionID string      `json:"business_connection_id,omitempty"`
-	ChatID               ChatID      `json:"chat_id,omitempty"`
+	ChatID               ChatID      `json:"chat_id,omitzero"`
 	MessageID            int64       `json:"message_id,omitempty"`
 	InlineMessageID      string      `json:"inline_message_id,omitempty"`
 	ReplyMarkup          ReplyMarkup `json:"reply_markup,omitempty"`
@@ -402,6 +402,29 @@ type SetMyCommands struct {
 
 func (*SetMyCommands) MethodName() string { return "setMyCommands" }
 
+// SetChatMenuButton https://core.telegram.org/bots/api#setchatmenubutton
+type SetChatMenuButton struct {
+	ChatID     ChatID      `json:"chat_id,omitempty"`
+	MenuButton *MenuButton `json:"menu_button,omitempty"`
+}
+
+func (*SetChatMenuButton) MethodName() string { return "setChatMenuButton" }
+
+func (s SetChatMenuButton) MarshalJSON() ([]byte, error) {
+	aux := struct {
+		ChatID     json.RawMessage `json:"chat_id,omitempty"`
+		MenuButton *MenuButton     `json:"menu_button,omitempty"`
+	}{MenuButton: s.MenuButton}
+	if !s.ChatID.IsZero() {
+		raw, err := json.Marshal(s.ChatID)
+		if err != nil {
+			return nil, err
+		}
+		aux.ChatID = raw
+	}
+	return json.Marshal(aux)
+}
+
 // DecodeMethod unmarshals JSON params into the Method named by methodName.
 func DecodeMethod(methodName string, params json.RawMessage) (Method, error) {
 	if len(params) == 0 || string(params) == "null" {
@@ -441,6 +464,8 @@ func DecodeMethod(methodName string, params json.RawMessage) (Method, error) {
 		m = &DeleteMessage{}
 	case "setMyCommands":
 		m = &SetMyCommands{}
+	case "setChatMenuButton":
+		m = &SetChatMenuButton{}
 	default:
 		return nil, fmt.Errorf("botapi: unknown method %q", methodName)
 	}
@@ -468,6 +493,8 @@ func MethodChatID(m Method) int64 {
 	case *SendChatAction:
 		return v.ChatID.Int64()
 	case *DeleteMessage:
+		return v.ChatID.Int64()
+	case *SetChatMenuButton:
 		return v.ChatID.Int64()
 	default:
 		return 0

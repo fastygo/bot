@@ -110,3 +110,20 @@ func TestPipelineDedup(t *testing.T) {
 		t.Fatal("dedup")
 	}
 }
+
+func TestEnqueuePriorityAndDrain(t *testing.T) {
+	p := NewPipeline(nil)
+	p.EnqueuePriority(&botapi.SendMessage{Text: "low"}, PriorityLow)
+	p.Enqueue(&botapi.AnswerCallbackQuery{CallbackQueryID: "1"})
+	sender := &stubSender{}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := p.Drain(ctx, sender); err != nil && ctx.Err() == nil {
+		t.Fatal(err)
+	}
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	if len(sender.calls) != 2 || sender.calls[0] != "answerCallbackQuery" {
+		t.Fatalf("calls %v", sender.calls)
+	}
+}

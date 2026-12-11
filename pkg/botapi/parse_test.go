@@ -21,26 +21,18 @@ func TestEscapeMarkdownV2(t *testing.T) {
 	}
 }
 
-func TestOutgoingHelpers(t *testing.T) {
-	photo := OutgoingSendPhoto(1, OutgoingPhoto{FileID: "file", Caption: "cap"}, nil)
-	if photo.Kind != OutgoingPhotoKind || photo.Photo == nil || photo.Photo.FileID != "file" {
-		t.Fatalf("SendPhoto: %+v", photo)
+func TestMediaFileRefAndWebAppHelpers(t *testing.T) {
+	photo := OutgoingPhoto{FileID: "file", Caption: "cap"}
+	if photo.FileRef() != "file" {
+		t.Fatalf("photo ref %q", photo.FileRef())
 	}
-	doc := OutgoingSendDocument(1, OutgoingDocument{URL: "https://example/file.pdf"}, nil)
-	if doc.Kind != OutgoingDocumentKind || doc.Document.URL == "" {
-		t.Fatalf("SendDocument: %+v", doc)
+	doc := OutgoingDocument{URL: "https://example/file.pdf"}
+	if doc.FileRef() != "https://example/file.pdf" {
+		t.Fatalf("doc ref %q", doc.FileRef())
 	}
-	video := OutgoingSendVideo(1, OutgoingVideo{Data: []byte("vid"), Filename: "a.mp4"}, nil)
-	if video.Kind != OutgoingVideoKind || len(video.Video.Data) == 0 {
-		t.Fatalf("SendVideo: %+v", video)
-	}
-	inline := OutgoingInline("q", []InlineResult{InlineArticle("1", "T", "body")})
-	if inline.Kind != OutgoingAnswerInlineKind || inline.InlineResults[0].Type != "article" {
-		t.Fatalf("AnswerInlineQuery: %+v", inline)
-	}
-	edit := OutgoingEditInline("im-1", "edited", nil)
-	if edit.Kind != OutgoingEditMessageKind || edit.InlineMessageID != "im-1" {
-		t.Fatalf("EditInlineMessageText: %+v", edit)
+	video := OutgoingVideo{Data: []byte("vid"), Filename: "a.mp4"}
+	if video.FileRef() != "" {
+		t.Fatalf("raw bytes are not a Method file ref: %q", video.FileRef())
 	}
 	btn := WebAppInlineButton("Open", "https://example/app")
 	if btn.WebApp == nil || btn.WebApp.URL != "https://example/app" {

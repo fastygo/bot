@@ -19,8 +19,8 @@ const defaultAPI = "https://api.telegram.org"
 
 // API is an HTTP Bot API client. It implements core.UpdateSource and
 // core.Sender so the same bot can target api.telegram.org or pkg/local
-// by changing ServerURL. Prefer this when you do not need the go-telegram
-// dispatcher; Client remains the engine-bound session.
+// by changing ServerURL. Do retries 429 retry_after and transient network
+// errors. Tokens in transport errors are redacted.
 type API struct {
 	token       string
 	serverURL   string
@@ -79,27 +79,37 @@ func (c *API) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) 
 	if m == nil {
 		return nil, fmt.Errorf("telegram: nil method")
 	}
+	var result json.RawMessage
+	err := callAPI(ctx, func() error {
+		raw, err := c.doOnce(ctx, m)
+		result = raw
+		return err
+	})
+	return result, err
+}
+
+func (c *API) doOnce(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
 	body, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(m.MethodName()), bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, redactError(err, c.token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, redactError(err, c.token)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, err
+		return nil, redactError(err, c.token)
 	}
 	var env botapi.Response
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, fmt.Errorf("telegram: decode %s: %w", m.MethodName(), err)
+		return nil, redactError(fmt.Errorf("telegram: decode %s: %w", m.MethodName(), err), c.token)
 	}
 	if !env.OK {
 		return nil, botapi.ErrFromResponse(m.MethodName(), env)
@@ -145,10 +155,10 @@ type Channel struct{ *API }
 func NewChannel(c *API) *Channel { return &Channel{API: c} }
 
 // WebhookHandler parses Bot API Update JSON. When secret is non-empty, the
-// X-Telegram-Bot-Api-Secret-Token header must match.
+// X-Telegram-Bot-Api-Secret-Token header must match (401 otherwise).
 func (c *API) WebhookHandler(handler core.UpdateHandler, secret string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if secret != "" && r.Header.Get("X-Telegram-Bot-Api-Secret-Token") != secret {
+		if !secretOK(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), secret) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -169,7 +179,8 @@ func (c *API) WebhookHandler(handler core.UpdateHandler, secret string) http.Han
 }
 
 // NewGoTelegramBot constructs github.com/go-telegram/bot pointed at a custom
-// server URL (pkg/local or a local Bot API server).
+// server URL (pkg/local or a local Bot API server). Prefer API / Client for
+// engine sessions; this helper is for callers that still want the library.
 func NewGoTelegramBot(token, serverURL string, opts ...tgbot.Option) (*tgbot.Bot, error) {
 	all := []tgbot.Option{tgbot.WithServerURL(strings.TrimRight(serverURL, "/"))}
 	all = append(all, opts...)

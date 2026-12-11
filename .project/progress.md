@@ -56,3 +56,6 @@
 - 2026-12-11: Bot API 10.5 wire types (`Date` unix int64, Method, ReplyMarkup
   split), `pkg/local` hub + authenticated PWA SSE, `engine.Router`, identity
   + generalized link.Store, reliability pipeline, optional mutexed syncgate.
+- 2026-12-11: `telegram.Client` polling/webhook/send on `botapi.Method` +
+  `pkg/runtime`/`pkg/reliability`; removed OutgoingMessage shim and telegram
+  Dedup/Queue/Recipient types. go-telegram/bot remains only for hub interop.

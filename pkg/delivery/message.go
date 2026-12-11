@@ -76,23 +76,59 @@ func Degrade(msg Message, cap Capability) Message {
 	return out
 }
 
-func ToOutgoing(msg Message, chatID int64) []botapi.OutgoingMessage {
+// ToMethods maps a portable delivery envelope onto Bot API methods.
+func ToMethods(msg Message, chatID int64) []botapi.Method {
 	if chatID == 0 {
 		chatID = msg.ChatID
 	}
-	markup := botapi.LegacyFromMarkup(msg.Markup)
+	id := botapi.NewChatID(chatID)
+	parse := ""
+	if msg.HTML {
+		parse = botapi.ParseModeHTML
+	}
 	if msg.Photo != nil {
-		return []botapi.OutgoingMessage{botapi.OutgoingSendPhoto(chatID, *msg.Photo, markup)}
+		caption := msg.Photo.Caption
+		if caption == "" {
+			caption = msg.Text
+		}
+		return []botapi.Method{&botapi.SendPhoto{
+			ChatID:      id,
+			Photo:       msg.Photo.FileRef(),
+			Caption:     caption,
+			ParseMode:   parse,
+			ReplyMarkup: msg.Markup,
+		}}
 	}
 	if msg.Document != nil {
-		return []botapi.OutgoingMessage{botapi.OutgoingSendDocument(chatID, *msg.Document, markup)}
+		caption := msg.Document.Caption
+		if caption == "" {
+			caption = msg.Text
+		}
+		return []botapi.Method{&botapi.SendDocument{
+			ChatID:      id,
+			Document:    msg.Document.FileRef(),
+			Caption:     caption,
+			ParseMode:   parse,
+			ReplyMarkup: msg.Markup,
+		}}
 	}
 	if msg.Video != nil {
-		return []botapi.OutgoingMessage{botapi.OutgoingSendVideo(chatID, *msg.Video, markup)}
+		caption := msg.Video.Caption
+		if caption == "" {
+			caption = msg.Text
+		}
+		return []botapi.Method{&botapi.SendVideo{
+			ChatID:      id,
+			Video:       msg.Video.FileRef(),
+			Caption:     caption,
+			ParseMode:   parse,
+			ReplyMarkup: msg.Markup,
+		}}
 	}
-	out := botapi.OutgoingText(chatID, msg.Text, markup)
-	if msg.HTML {
-		out.ParseMode = botapi.ParseModeHTML
-	}
-	return []botapi.OutgoingMessage{out}
+	return []botapi.Method{&botapi.SendMessage{
+		ChatID:      id,
+		Text:        msg.Text,
+		ParseMode:   parse,
+		ReplyMarkup: msg.Markup,
+	}}
 }

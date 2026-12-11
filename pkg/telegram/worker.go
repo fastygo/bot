@@ -4,25 +4,24 @@ import (
 	"context"
 	"sync"
 
-	"github.com/go-telegram/bot/models"
+	"github.com/fastygo/bot/pkg/botapi"
 )
 
-// updateJob is a webhook update waiting for a worker.
 type updateJob struct {
 	ctx    context.Context
-	update *models.Update
+	update botapi.Update
 }
 
 type workerPool struct {
 	jobs   chan updateJob
-	handle func(ctx context.Context, u *models.Update)
+	handle func(ctx context.Context, u botapi.Update)
 	wg     sync.WaitGroup
 	ctx    context.Context
 	cancel context.CancelFunc
 	once   sync.Once
 }
 
-func newWorkerPool(parent context.Context, size, workers int, handle func(context.Context, *models.Update)) *workerPool {
+func newWorkerPool(parent context.Context, size, workers int, handle func(context.Context, botapi.Update)) *workerPool {
 	if size <= 0 {
 		size = 64
 	}
@@ -64,7 +63,7 @@ func (p *workerPool) loop() {
 
 // enqueue applies backpressure: it waits until a slot is free, the request
 // context is done, or the pool is shutting down.
-func (p *workerPool) enqueue(ctx context.Context, u *models.Update) error {
+func (p *workerPool) enqueue(ctx context.Context, u botapi.Update) error {
 	job := updateJob{ctx: context.Background(), update: u}
 	select {
 	case p.jobs <- job:
@@ -91,11 +90,4 @@ func (p *workerPool) shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func (p *workerPool) depth() int {
-	if p == nil {
-		return 0
-	}
-	return len(p.jobs)
 }

@@ -47,3 +47,28 @@ func TestRuntimeHandle(t *testing.T) {
 		t.Fatalf("%+v", src.sent)
 	}
 }
+
+func TestRuntimeDedupHook(t *testing.T) {
+	n := 0
+	dedup := 0
+	bot := engine.New(func(context.Context, *engine.Context) error {
+		n++
+		return nil
+	})
+	rt := New(Config{
+		Bot:     bot,
+		Sender:  &mem{},
+		Adapter: adapter.New(adapter.Local),
+		OnDedup: func(botapi.Update) { dedup++ },
+	})
+	u := botapi.Update{UpdateID: 4, Message: &botapi.Message{Chat: botapi.Chat{ID: 1}, Text: "x", Date: 1}}
+	if err := rt.Handle(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if err := rt.Handle(context.Background(), u); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || dedup != 1 {
+		t.Fatalf("n=%d dedup=%d", n, dedup)
+	}
+}

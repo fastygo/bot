@@ -7,11 +7,12 @@ Telegram is a transport swap: `core.UpdateSource` + `core.Sender`.
 | Transport | Package | Role |
 | --- | --- | --- |
 | Local / PWA | [`pkg/local`](pkg/local) | In-process Bot API hub, `/bot<token>/<method>`, authenticated web chat + SSE |
-| Telegram | [`pkg/telegram`](pkg/telegram) | `API` HTTP client (`Do`/`Updates`) + go-telegram `Client` session |
+| Telegram | [`pkg/telegram`](pkg/telegram) | `API` HTTP client (`Do`/`Updates`) + `Client` session (runtime + reliability) |
 | BuildY | adapter name only | Embedder owns the shell |
 
-`github.com/go-telegram/bot` is imported **only** by `pkg/telegram` (and tests
-that prove it can talk to `pkg/local`).
+`github.com/go-telegram/bot` is imported **only** by `telegram.NewGoTelegramBot`
+and the `pkg/local` integration test that proves the library can talk to the hub.
+Polling, webhooks, and send use `telegram.API` (stdlib `net/http`).
 
 ## Architecture
 
@@ -63,7 +64,7 @@ is provided**. A nil gate means the embedding app does not use blind sync.
 | [`pkg/identity`](pkg/identity) | Opaque `UserID`, local ChatID range, HMAC session |
 | [`pkg/link`](pkg/link) | `Link(internal, provider, externalID)` + `/start` migrate tokens |
 | [`pkg/local`](pkg/local) | In-process Bot API + PWA chat HTTP |
-| [`pkg/telegram`](pkg/telegram) | Telegram HTTP client, DeepLink, 403 / my_chat_member, rate policy |
+| [`pkg/telegram`](pkg/telegram) | Telegram HTTP client + session, DeepLink, 403 / my_chat_member, rate policy |
 | [`pkg/syncgate`](pkg/syncgate) | Optional no-session-until-synced |
 | [`pkg/privacy`](pkg/privacy) | Admin visibility modes |
 | [`pkg/envelope`](pkg/envelope) | Opaque signed ciphertext envelopes |
@@ -125,19 +126,16 @@ The **same** `engine.Router` is used in both modes. Point
 
 ## Reliability, Mini Apps, delivery (opt-in)
 
-Zero-value `telegram.Options` keeps previous behaviour (immediate send, sync
-webhook). Reliability features are **opt-in**:
+Zero-value `telegram.Options` sends inline (still rate-limited by
+`telegram.NewPolicy`) and handles webhooks synchronously. Async webhook and the
+outbound Method queue are **opt-in**:
 
 ```go
-rec := telegram.NewMemoryRecipients()
-dedup := telegram.NewMemoryDedup(24 * time.Hour)
 reg := &metrics.Registry{}
 client, err := telegram.NewClient(token, gate, engineBot, telegram.Options{
     WebhookSecretToken: os.Getenv("TELEGRAM_WEBHOOK_SECRET"),
-    Dedup:              dedup,
-    Recipients:         rec,
-    Queue:              &telegram.QueueConfig{Size: 256, Workers: 2},
     AsyncWebhook:       true,
+    AsyncQueue:         true,
     Metrics:            reg,
     Events: events.NewDispatcher(events.WebhookConfig{
         URL:    os.Getenv("BOT_EVENT_WEBHOOK_URL"),
@@ -151,11 +149,12 @@ defer client.Shutdown(ctx)
 go client.WatchWebhook(ctx, 30*time.Second)
 ```
 
-Rate limits follow the [Telegram Bot FAQ](https://core.telegram.org/bots/faq):
-about 1 msg/s per chat, 20 msg/min per group, about 30 msg/s globally.
-Interactive engine replies use the high-priority queue; `EnqueueBroadcast`
-uses the low-priority lane. `429 retry_after` is still retried in `callAPI`.
-`my_chat_member` / `403 Forbidden` mark a chat inactive in `RecipientStore`.
+Rate limits follow the [Telegram Bot FAQ](https://core.telegram.org/bots/faq)
+approximately: 1 msg/s per chat and 30 msg/s globally (`telegram.NewPolicy`).
+Engine replies use `reliability.PriorityOf`; `EnqueueBroadcast` uses
+`PriorityLow`. `429 retry_after` and transient network errors are retried in
+`API.Do`. `my_chat_member` / `403 Forbidden` mark a chat inactive on
+`Pipeline.Inactive`.
 
 ### Mini Apps and account linking
 
@@ -166,11 +165,11 @@ http.Handle("/miniapp/", webapp.Middleware(webapp.MiddlewareConfig{Token: botTok
 ident := link.NewMemoryStore()
 tokens := link.NewTokens([]byte(os.Getenv("LINK_HMAC_SECRET")), ident, 15*time.Minute)
 token, _ := tokens.Issue(internalUserID, time.Now())
-url := link.DeepLink("mybot", token) // https://t.me/mybot?start=<token>, ≤64 chars
+url := telegram.DeepLink("mybot", token) // https://t.me/mybot?start=<token>, ≤64 chars
 
-engine.New(handler, link.OnStart(tokens, ident, nil))
+engine.New(handler, telegram.OnStartLink(tokens, ident, nil))
 
-markup := &botapi.ReplyMarkup{
+markup := &botapi.InlineKeyboardMarkup{
     InlineKeyboard: [][]botapi.InlineKeyboardButton{
         {botapi.WebAppInlineButton("Open", "https://app.example")},
     },
@@ -189,9 +188,8 @@ vapid, _ := delivery.GenerateVAPIDKeys("mailto:ops@example.com")
 push := delivery.NewMemoryPushStore()
 router := delivery.NewRouter(
     sse,
-    &delivery.TelegramChannel{SendTo: client, Identity: ident, Active: func(id int64) bool {
-        r, ok := rec.Get(id)
-        return !ok || r.Status == telegram.RecipientActive
+    &telegram.DeliveryChannel{SendTo: telegram.ClientSend(client), Identity: ident, Active: func(id int64) bool {
+        return !client.Pipeline().Inactive.IsInactive(id)
     }},
     &delivery.WebPushChannel{Store: push, VAPID: vapid},
 )
@@ -226,7 +224,7 @@ mux := httpsvc.New(httpsvc.Options{
 Never log bot tokens, webhook secrets, VAPID private keys, or HMAC secrets.
 `telegram.Redact` strips `digits:secret` tokens from error strings.
 
-Stores are interfaces (`DedupStore`, `RecipientStore`, `link.Store`,
+Stores are interfaces (`reliability.InactiveStore`, `link.Store`,
 `delivery.PushStore`) with in-memory implementations. Do not hardcode a DB.
 
 ## Quick test

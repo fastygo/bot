@@ -36,12 +36,12 @@ func waitConnected(t *testing.T, hub *SSEHub, user string) {
 }
 
 type fakeSender struct {
-	last []botapi.OutgoingMessage
+	last []botapi.Method
 	err  error
 }
 
-func (f *fakeSender) Send(_ context.Context, msgs []botapi.OutgoingMessage) error {
-	f.last = msgs
+func (f *fakeSender) Send(_ context.Context, methods []botapi.Method) error {
+	f.last = methods
 	return f.err
 }
 
@@ -70,7 +70,7 @@ func (s *stubTelegram) Send(ctx context.Context, userID string, msg Message) err
 	if err != nil || !ok {
 		return err
 	}
-	return s.send.Send(ctx, ToOutgoing(msg, id))
+	return s.send.Send(ctx, ToMethods(msg, id))
 }
 
 func TestDegradeDropsMedia(t *testing.T) {
@@ -112,7 +112,8 @@ func TestRouterFallbackSSEThenTelegram(t *testing.T) {
 	if err := r.Deliver(context.Background(), "u1", Message{Text: "hi"}); err != nil {
 		t.Fatal(err)
 	}
-	if sender.last[0].Text != "hi" {
+	sm, ok := sender.last[0].(*botapi.SendMessage)
+	if !ok || sm.Text != "hi" {
 		t.Fatalf("expected telegram fallback, got %+v", sender.last)
 	}
 
@@ -238,7 +239,8 @@ func TestTelegramChannelUsesIdentity(t *testing.T) {
 	if err := ch.Send(context.Background(), "alice", Message{Text: "yo"}); err != nil {
 		t.Fatal(err)
 	}
-	if s.last[0].ChatID != 77 || s.last[0].Text != "yo" {
+	got, ok := s.last[0].(*botapi.SendMessage)
+	if !ok || got.ChatID.Int64() != 77 || got.Text != "yo" {
 		t.Fatalf("%+v", s.last)
 	}
 }

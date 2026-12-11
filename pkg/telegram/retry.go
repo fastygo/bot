@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tgbot "github.com/go-telegram/bot"
+	"github.com/fastygo/bot/pkg/botapi"
 )
 
 const (
@@ -54,9 +54,9 @@ func shouldRetry(err error) bool {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return false
 	}
-	var tooMany *tgbot.TooManyRequestsError
-	if errors.As(err, &tooMany) {
-		return true
+	var api *botapi.APIError
+	if errors.As(err, &api) {
+		return api.Code == 429 || api.Code >= 500
 	}
 	var netErr net.Error
 	if errors.As(err, &netErr) {
@@ -84,9 +84,13 @@ func sleepBackoff(ctx context.Context, err error, attempt int) bool {
 }
 
 func backoffFor(err error, attempt int) time.Duration {
-	var tooMany *tgbot.TooManyRequestsError
-	if errors.As(err, &tooMany) {
-		wait := time.Duration(tooMany.RetryAfter) * retryAfterUnit
+	var api *botapi.APIError
+	if errors.As(err, &api) && api.Code == 429 {
+		n := 0
+		if api.Parameters != nil {
+			n = api.Parameters.RetryAfter
+		}
+		wait := time.Duration(n) * retryAfterUnit
 		if wait <= 0 {
 			wait = time.Second
 		}

@@ -1,11 +1,17 @@
-// Package telegram maps the go-telegram transport to the portable bot engine.
+// Package telegram is the Telegram Bot API transport: HTTP JSON via API,
+// plus Client which binds the shared engine, reliability pipeline, and
+// webhook/polling loop. github.com/go-telegram/bot is not used for send or
+// long poll; NewGoTelegramBot remains for callers that talk to pkg/local.
 package telegram
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"sync"
 	"time"
 
 	coreadapter "github.com/fastygo/bot/pkg/adapter"
@@ -15,43 +21,37 @@ import (
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/events"
 	"github.com/fastygo/bot/pkg/metrics"
+	"github.com/fastygo/bot/pkg/reliability"
+	"github.com/fastygo/bot/pkg/runtime"
 	"github.com/fastygo/bot/pkg/syncgate"
-	tgbot "github.com/go-telegram/bot"
-	"github.com/go-telegram/bot/models"
 )
 
-// DefaultWorkers is the worker count used when Options.Workers is unset.
-// Several workers let polling handle updates concurrently under
-// WithNotAsyncHandlers, and reduce 503s if a caller uses StartWebhook.
+// DefaultWorkers is the async-webhook worker count when Options.Workers is unset.
 const DefaultWorkers = 4
 
-// Options configures polling, webhook verification, and test doubles.
-// Reliability features (queue, dedup, recipient store, async webhook) are
-// opt-in: the zero value preserves previous send-immediately / sync-webhook
-// behaviour.
+// Options configures polling, webhook verification, and the reliability pipeline.
+// A nil Pipeline uses reliability.NewPipeline(NewPolicy()). Async webhook and
+// the outbound Method queue remain opt-in.
 type Options struct {
-	// AllowedUpdates is sent to getUpdates. nil uses DefaultAllowedUpdates.
+	// AllowedUpdates is sent to getUpdates / setWebhook. nil uses DefaultAllowedUpdates.
 	// A non-nil empty slice omits the filter so Telegram uses its own default.
 	AllowedUpdates []string
 	// WebhookSecretToken is the expected X-Telegram-Bot-Api-Secret-Token value.
 	// An empty token disables the check.
 	WebhookSecretToken string
-	// Workers is the go-telegram/bot worker count. Zero means DefaultWorkers.
+	// Workers is the async webhook pool size. Zero means DefaultWorkers.
 	Workers int
-	// SkipGetMe skips the New-time getMe call (tests and setWebhook helpers).
-	SkipGetMe bool
-	// ServerURL overrides the Bot API base URL (httptest servers).
+	// ServerURL overrides the Bot API base URL (httptest servers, pkg/local).
 	ServerURL string
 	// HTTPClient overrides the Bot API HTTP client.
-	HTTPClient tgbot.HttpClient
-
-	// Dedup, when set, drops duplicate update_id values (webhook and polling).
-	Dedup DedupStore
-	// Recipients, when set, skips sends to inactive chats and records
-	// my_chat_member / 403 Forbidden.
-	Recipients RecipientStore
-	// Queue enables the outbound send queue with Telegram rate limits.
-	Queue *QueueConfig
+	HTTPClient *http.Client
+	// PollTimeout is getUpdates long-poll timeout in seconds. Zero means 25.
+	PollTimeout int
+	// Pipeline is the shared reliability layer. nil builds NewPipeline(NewPolicy()).
+	Pipeline *reliability.Pipeline
+	// AsyncQueue enqueues engine replies instead of sending inline. Client starts
+	// Pipeline.RunQueue and drains it on Shutdown.
+	AsyncQueue bool
 	// AsyncWebhook acks HTTP 200 first and processes via a bounded worker pool.
 	AsyncWebhook bool
 	// WebhookQueueSize is the async webhook job buffer (backpressure). 0 → 64.
@@ -64,17 +64,19 @@ type Options struct {
 	Events events.Emitter
 	// ShutdownTimeout is used after polling stops to drain the send queue.
 	ShutdownTimeout time.Duration
+	// OnError is called when handling or sending fails. Must not log secrets.
+	OnError func(error)
 }
 
 // DefaultAllowedUpdates are the update types this wrapper maps into botapi.
 func DefaultAllowedUpdates() []string {
 	return []string{
-		models.AllowedUpdateMessage,
-		models.AllowedUpdateCallbackQuery,
-		models.AllowedUpdateInlineQuery,
-		models.AllowedUpdateChosenInlineResult,
-		models.AllowedUpdateMyChatMember,
-		models.AllowedUpdateChatMember,
+		"message",
+		"callback_query",
+		"inline_query",
+		"chosen_inline_result",
+		"my_chat_member",
+		"chat_member",
 	}
 }
 
@@ -85,445 +87,47 @@ func (o Options) workers() int {
 	return DefaultWorkers
 }
 
-func (o Options) allowedUpdates() tgbot.AllowedUpdates {
+func (o Options) allowedUpdates() []string {
 	if o.AllowedUpdates == nil {
 		return DefaultAllowedUpdates()
 	}
 	return append([]string(nil), o.AllowedUpdates...)
 }
 
-// MapUpdate converts a Telegram update without exposing transport types to the engine.
-func MapUpdate(update *models.Update) botapi.Update {
-	if update == nil {
-		return botapi.Update{}
-	}
-	out := botapi.Update{UpdateID: update.ID, Message: mapMessage(update.Message)}
-	if query := update.CallbackQuery; query != nil {
-		out.CallbackQuery = &botapi.CallbackQuery{
-			ID:              query.ID,
-			From:            mapUser(query.From),
-			Data:            query.Data,
-			InlineMessageID: query.InlineMessageID,
-			ChatInstance:    query.ChatInstance,
-			Message:         mapMaybeInaccessibleMessage(query.Message),
-		}
-	}
-	if query := update.InlineQuery; query != nil {
-		out.InlineQuery = &botapi.InlineQuery{
-			ID:       query.ID,
-			From:     mapUserOrZero(query.From),
-			Query:    query.Query,
-			Offset:   query.Offset,
-			ChatType: query.ChatType,
-		}
-	}
-	if chosen := update.ChosenInlineResult; chosen != nil {
-		out.ChosenInlineResult = &botapi.ChosenInlineResult{
-			ResultID:        chosen.ResultID,
-			From:            mapUser(chosen.From),
-			InlineMessageID: chosen.InlineMessageID,
-			Query:           chosen.Query,
-		}
-	}
-	if update.MyChatMember != nil {
-		out.MyChatMember = mapChatMemberUpdated(update.MyChatMember)
-	}
-	if update.ChatMember != nil {
-		out.ChatMember = mapChatMemberUpdated(update.ChatMember)
-	}
-	return out
-}
-
-func mapUserOrZero(user *models.User) botapi.User {
-	if user == nil {
-		return botapi.User{}
-	}
-	return mapUser(*user)
-}
-
-func mapMessage(message *models.Message) *botapi.Message {
-	if message == nil {
-		return nil
-	}
-	return &botapi.Message{
-		MessageID:       int64(message.ID),
-		Date:            int64(message.Date),
-		Chat:            mapChat(message.Chat),
-		From:            mapUserPtr(message.From),
-		Text:            message.Text,
-		Caption:         message.Caption,
-		Entities:        mapEntities(message.Entities),
-		CaptionEntities: mapEntities(message.CaptionEntities),
-		Photo:           mapPhotoSizes(message.Photo),
-		Document:        mapDocument(message.Document),
-		Video:           mapVideo(message.Video),
-		Audio:           mapAudio(message.Audio),
-		Voice:           mapVoice(message.Voice),
-	}
-}
-
-func mapMaybeInaccessibleMessage(message models.MaybeInaccessibleMessage) *botapi.Message {
-	if message.Message != nil {
-		return mapMessage(message.Message)
-	}
-	if inac := message.InaccessibleMessage; inac != nil {
-		return &botapi.Message{
-			MessageID: int64(inac.MessageID),
-			Date:      int64(inac.Date),
-			Chat:      mapChat(inac.Chat),
-		}
-	}
-	return nil
-}
-
-func mapChat(chat models.Chat) botapi.Chat {
-	return botapi.Chat{
-		ID:        chat.ID,
-		Type:      string(chat.Type),
-		Title:     chat.Title,
-		Username:  chat.Username,
-		FirstName: chat.FirstName,
-		LastName:  chat.LastName,
-	}
-}
-
-func mapUserPtr(user *models.User) *botapi.User {
-	if user == nil {
-		return nil
-	}
-	mapped := mapUser(*user)
-	return &mapped
-}
-
-func mapUser(user models.User) botapi.User {
-	return botapi.User{
-		ID:           user.ID,
-		IsBot:        user.IsBot,
-		FirstName:    user.FirstName,
-		LastName:     user.LastName,
-		Username:     user.Username,
-		LanguageCode: user.LanguageCode,
-	}
-}
-
-func mapEntities(entities []models.MessageEntity) []botapi.MessageEntity {
-	if len(entities) == 0 {
-		return nil
-	}
-	out := make([]botapi.MessageEntity, len(entities))
-	for i, entity := range entities {
-		out[i] = botapi.MessageEntity{
-			Type:          string(entity.Type),
-			Offset:        entity.Offset,
-			Length:        entity.Length,
-			URL:           entity.URL,
-			User:          mapUserPtr(entity.User),
-			Language:      entity.Language,
-			CustomEmojiID: entity.CustomEmojiID,
-		}
-	}
-	return out
-}
-
-func mapPhotoSizes(photos []models.PhotoSize) []botapi.PhotoSize {
-	if len(photos) == 0 {
-		return nil
-	}
-	out := make([]botapi.PhotoSize, len(photos))
-	for i, photo := range photos {
-		out[i] = botapi.PhotoSize{
-			FileID:       photo.FileID,
-			FileUniqueID: photo.FileUniqueID,
-			Width:        photo.Width,
-			Height:       photo.Height,
-			FileSize:     int64(photo.FileSize),
-		}
-	}
-	return out
-}
-
-func mapDocument(doc *models.Document) *botapi.Document {
-	if doc == nil {
-		return nil
-	}
-	return &botapi.Document{
-		FileID:       doc.FileID,
-		FileUniqueID: doc.FileUniqueID,
-		FileName:     doc.FileName,
-		MimeType:     doc.MimeType,
-		FileSize:     doc.FileSize,
-	}
-}
-
-func mapVideo(video *models.Video) *botapi.Video {
-	if video == nil {
-		return nil
-	}
-	return &botapi.Video{
-		FileID:       video.FileID,
-		FileUniqueID: video.FileUniqueID,
-		Width:        video.Width,
-		Height:       video.Height,
-		Duration:     video.Duration,
-		MimeType:     video.MimeType,
-		FileSize:     video.FileSize,
-	}
-}
-
-func mapAudio(audio *models.Audio) *botapi.Audio {
-	if audio == nil {
-		return nil
-	}
-	return &botapi.Audio{
-		FileID:       audio.FileID,
-		FileUniqueID: audio.FileUniqueID,
-		Duration:     audio.Duration,
-		Performer:    audio.Performer,
-		Title:        audio.Title,
-		MimeType:     audio.MimeType,
-		FileSize:     audio.FileSize,
-	}
-}
-
-func mapVoice(voice *models.Voice) *botapi.Voice {
-	if voice == nil {
-		return nil
-	}
-	return &botapi.Voice{
-		FileID:       voice.FileID,
-		FileUniqueID: voice.FileUniqueID,
-		Duration:     voice.Duration,
-		MimeType:     voice.MimeType,
-		FileSize:     voice.FileSize,
-	}
-}
-
-// Transport applies the sync-before-session boundary before invoking the engine.
-type Transport struct {
-	gate    *syncgate.Gate
-	engine  *engine.Bot
-	adapter coreadapter.Base
-	opts    Options
-	queue   *SendQueue
-	clk     clock.Clock
-	metrics *metrics.Registry
-	events  events.Emitter
-}
-
-func New(gate *syncgate.Gate, engineBot *engine.Bot) *Transport {
-	return NewWithOptions(gate, engineBot, Options{})
-}
-
-func NewWithOptions(gate *syncgate.Gate, engineBot *engine.Bot, opts Options) *Transport {
-	clk := opts.Clock
-	if clk == nil {
-		clk = clock.Real()
-	}
-	return &Transport{
-		gate:    gate,
-		engine:  engineBot,
-		adapter: coreadapter.NewTelegram(),
-		opts:    opts,
-		clk:     clk,
-		metrics: opts.Metrics,
-		events:  opts.Events,
-	}
-}
-
-func (t *Transport) Process(ctx context.Context, bot *tgbot.Bot, update *models.Update) error {
-	mapped := MapUpdate(update)
-	t.noteMember(mapped)
-	if t.opts.Dedup != nil && t.opts.Dedup.Seen(mapped.UpdateID, t.clk.Now()) {
-		if t.metrics != nil {
-			t.metrics.Inc("bot_dedup_hits_total")
-		}
-		return nil
-	}
-	if mapped.Message != nil {
-		events.Emit(t.events, ctx, events.Event{
-			Type:     events.TypeMessageReceived,
-			At:       t.clk.Now(),
-			ChatID:   mapped.Message.Chat.ID,
-			UpdateID: mapped.UpdateID,
-			Channel:  "telegram",
-		})
-	}
-	replies, err := t.adapter.HandleUpdate(ctx, t.engine, t.gate, mapped)
-	if err != nil {
-		return err
-	}
-	outgoing, err := botapi.OutgoingFromMethods(replies)
-	if err != nil {
-		return err
-	}
-	return t.dispatch(ctx, bot, outgoing)
-}
-
-func (t *Transport) noteMember(u botapi.Update) {
-	m := u.MyChatMember
-	if m == nil {
-		m = u.ChatMember
-	}
-	if m == nil || t.opts.Recipients == nil {
-		return
-	}
-	status := RecipientActive
-	reason := m.NewChatMember.Status
-	if inactiveStatus(reason) {
-		status = RecipientInactive
-	}
-	userID := m.From.ID
-	if m.NewChatMember.User.ID != 0 {
-		userID = m.NewChatMember.User.ID
-	}
-	t.opts.Recipients.Set(Recipient{
-		ChatID:    m.Chat.ID,
-		UserID:    userID,
-		Kind:      KindFromChatType(m.Chat.Type),
-		Status:    status,
-		Reason:    reason,
-		UpdatedAt: t.clk.Now(),
-	})
-	typ := events.TypeRecipientActive
-	if status == RecipientInactive {
-		typ = events.TypeRecipientBlocked
-	}
-	events.Emit(t.events, context.Background(), events.Event{
-		Type:     typ,
-		At:       t.clk.Now(),
-		ChatID:   m.Chat.ID,
-		UpdateID: u.UpdateID,
-		Channel:  "telegram",
-		Error:    reason,
-	})
-}
-
-func (t *Transport) dispatch(ctx context.Context, bot *tgbot.Bot, replies []botapi.OutgoingMessage) error {
-	if len(replies) == 0 {
-		return nil
-	}
-	chatID := chatIDOf(replies)
-	kind := ChatPrivate
-	if t.opts.Recipients != nil {
-		if r, ok := t.opts.Recipients.Get(chatID); ok {
-			kind = r.Kind
-			if r.Status == RecipientInactive {
-				return nil
-			}
-		}
-	}
-	send := func(ctx context.Context, msgs []botapi.OutgoingMessage) error {
-		return t.apply(ctx, bot, msgs)
-	}
-	if t.queue != nil {
-		return t.queue.Submit(ctx, PriorityInteractive, chatID, kind, replies)
-	}
-	return send(ctx, replies)
-}
-
-func (t *Transport) apply(ctx context.Context, bot *tgbot.Bot, replies []botapi.OutgoingMessage) error {
-	err := ApplyOutgoing(ctx, bot, replies)
-	if err == nil {
-		return nil
-	}
-	if isForbidden(err) {
-		chatID := chatIDOf(replies)
-		if t.opts.Recipients != nil && chatID != 0 {
-			r, _ := t.opts.Recipients.Get(chatID)
-			r.ChatID = chatID
-			r.Status = RecipientInactive
-			r.Reason = "forbidden"
-			r.UpdatedAt = t.clk.Now()
-			t.opts.Recipients.Set(r)
-		}
-		events.Emit(t.events, ctx, events.Event{
-			Type:    events.TypeRecipientBlocked,
-			At:      t.clk.Now(),
-			ChatID:  chatID,
-			Channel: "telegram",
-			Error:   "forbidden",
-		})
-		events.Emit(t.events, ctx, events.Event{
-			Type:    events.TypeDeliveryFailed,
-			At:      t.clk.Now(),
-			ChatID:  chatID,
-			Channel: "telegram",
-			Error:   "forbidden",
-		})
-	} else {
-		events.Emit(t.events, ctx, events.Event{
-			Type:    events.TypeDeliveryFailed,
-			At:      t.clk.Now(),
-			ChatID:  chatIDOf(replies),
-			Channel: "telegram",
-			Error:   Redact(err.Error()),
-		})
-	}
-	return err
-}
-
-func (t *Transport) handler(ctx context.Context, bot *tgbot.Bot, update *models.Update) {
-	if update == nil {
-		slog.Error("telegram update", "error", "nil update")
-		return
-	}
-	if err := t.Process(ctx, bot, update); err != nil {
-		if ctx.Err() != nil {
-			slog.Info("telegram update canceled", "update_id", update.ID)
-			return
-		}
-		slog.Error("telegram update", "error", err, "update_id", update.ID)
-	}
-}
-
-func newBot(token string, transport *Transport, opts Options) (*tgbot.Bot, error) {
-	options := []tgbot.Option{
-		tgbot.WithNotAsyncHandlers(),
-		tgbot.WithWorkers(opts.workers()),
-		tgbot.WithErrorsHandler(func(err error) {
-			if err == nil {
-				return
-			}
-			slog.Error("telegram library", "error", Redact(err.Error(), token))
-		}),
-		tgbot.WithDefaultHandler(transport.handler),
-	}
-	if allowed := opts.allowedUpdates(); len(allowed) > 0 {
-		options = append(options, tgbot.WithAllowedUpdates(allowed))
-	}
-	if opts.WebhookSecretToken != "" {
-		options = append(options, tgbot.WithWebhookSecretToken(opts.WebhookSecretToken))
-	}
-	if opts.SkipGetMe {
-		options = append(options, tgbot.WithSkipGetMe())
-	}
-	if opts.ServerURL != "" {
-		options = append(options, tgbot.WithServerURL(opts.ServerURL))
-	}
-	if opts.HTTPClient != nil {
-		options = append(options, tgbot.WithHTTPClient(time.Minute, opts.HTTPClient))
-	}
-	return tgbot.New(token, options...)
-}
-
-// Client is a Telegram Bot API session bound to the shared engine.
+// Client is a Telegram Bot API session bound to the shared engine, reliability
+// pipeline, and runtime. Long poll and send use telegram.API (Bot API JSON).
 type Client struct {
-	bot       *tgbot.Bot
-	api       *API
-	opts      Options
-	transport *Transport
-	queue     *SendQueue
-	pool      *workerPool
-	events    events.Emitter
-	metrics   *metrics.Registry
-	cancel    context.CancelFunc
-	runCtx    context.Context
+	api     *API
+	token   string
+	opts    Options
+	pipe    *reliability.Pipeline
+	rt      *runtime.Runtime
+	sender  core.Sender
+	pool    *workerPool
+	events  events.Emitter
+	metrics *metrics.Registry
+	clk     clock.Clock
+	cancel  context.CancelFunc
+	runCtx  context.Context
+	queueWG sync.WaitGroup
 }
 
 // NewClient creates a Bot API client. The bot token is not logged.
 func NewClient(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Options) (*Client, error) {
-	transport := NewWithOptions(gate, engineBot, opts)
-	bot, err := newBot(token, transport, opts)
+	var apiOpts []APIOption
+	if opts.ServerURL != "" {
+		apiOpts = append(apiOpts, WithServerURL(opts.ServerURL))
+	}
+	if opts.HTTPClient != nil {
+		apiOpts = append(apiOpts, WithHTTPClient(opts.HTTPClient))
+	}
+	if opts.PollTimeout > 0 {
+		apiOpts = append(apiOpts, WithPollTimeout(opts.PollTimeout))
+	}
+	if allowed := opts.allowedUpdates(); len(allowed) > 0 {
+		apiOpts = append(apiOpts, WithAllowedUpdates(allowed...))
+	}
+	api, err := NewAPI(token, apiOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -531,42 +135,125 @@ func NewClient(token string, gate *syncgate.Gate, engineBot *engine.Bot, opts Op
 	if clk == nil {
 		clk = clock.Real()
 	}
+	pipe := opts.Pipeline
+	if pipe == nil {
+		pipe = reliability.NewPipeline(NewPolicy())
+	}
+	if pipe.Limiter != nil && pipe.Limiter.Policy != nil && opts.Metrics != nil {
+		pipe.Limiter.Policy = waitMetricsPolicy{inner: pipe.Limiter.Policy, metrics: opts.Metrics}
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
-	var apiOpts []APIOption
-	if opts.ServerURL != "" {
-		apiOpts = append(apiOpts, WithServerURL(opts.ServerURL))
-	}
-	api, _ := NewAPI(token, apiOpts...)
 	c := &Client{
-		bot:       bot,
-		api:       api,
-		opts:      opts,
-		transport: transport,
-		events:    opts.Events,
-		metrics:   opts.Metrics,
-		cancel:    cancel,
-		runCtx:    runCtx,
+		api:     api,
+		token:   token,
+		opts:    opts,
+		pipe:    pipe,
+		events:  opts.Events,
+		metrics: opts.Metrics,
+		clk:     clk,
+		cancel:  cancel,
+		runCtx:  runCtx,
 	}
-	if opts.Queue != nil {
-		limiter := NewLimiter(clk, opts.Metrics)
-		c.queue = NewSendQueue(*opts.Queue, limiter, opts.Recipients, func(ctx context.Context, msgs []botapi.OutgoingMessage) error {
-			return transport.apply(ctx, bot, msgs)
-		}, opts.Metrics, clk)
-		transport.queue = c.queue
+	c.sender = &sessionSender{
+		inner:    api,
+		inactive: pipe.Inactive,
+		metrics:  opts.Metrics,
+		events:   opts.Events,
+		clk:      clk,
 	}
+	c.rt = runtime.New(runtime.Config{
+		Bot:        engineBot,
+		Source:     api,
+		Sender:     c.sender,
+		Pipeline:   pipe,
+		Gate:       gate,
+		Adapter:    coreadapter.NewTelegram(),
+		AsyncQueue: opts.AsyncQueue,
+		OnError:    opts.OnError,
+		OnUpdate: func(u botapi.Update) {
+			MapMyChatMember(pipe.Inactive, u)
+			c.noteMemberEvents(u)
+			if u.Message != nil {
+				events.Emit(opts.Events, context.Background(), events.Event{
+					Type:     events.TypeMessageReceived,
+					At:       clk.Now(),
+					ChatID:   u.Message.Chat.ID,
+					UpdateID: u.UpdateID,
+					Channel:  "telegram",
+				})
+			}
+		},
+		OnDedup: func(botapi.Update) {
+			if opts.Metrics != nil {
+				opts.Metrics.Inc("bot_dedup_hits_total")
+			}
+		},
+	})
 	if opts.AsyncWebhook {
-		c.pool = newWorkerPool(runCtx, opts.WebhookQueueSize, opts.workers(), func(ctx context.Context, u *models.Update) {
-			transport.handler(ctx, bot, u)
+		c.pool = newWorkerPool(runCtx, opts.WebhookQueueSize, opts.workers(), func(ctx context.Context, u botapi.Update) {
+			c.handleUpdate(ctx, u)
 		})
+	}
+	if opts.AsyncQueue {
+		c.queueWG.Add(1)
+		go func() {
+			defer c.queueWG.Done()
+			_ = pipe.RunQueue(runCtx, c.sender)
+		}()
 	}
 	return c, nil
 }
 
+func (c *Client) noteMemberEvents(u botapi.Update) {
+	m := u.MyChatMember
+	if m == nil {
+		return
+	}
+	inactive := false
+	switch m.NewChatMember.Status {
+	case botapi.ChatMemberStatusKicked, botapi.ChatMemberStatusLeft:
+		inactive = true
+	}
+	typ := events.TypeRecipientActive
+	if inactive {
+		typ = events.TypeRecipientBlocked
+	}
+	events.Emit(c.events, context.Background(), events.Event{
+		Type:     typ,
+		At:       c.clk.Now(),
+		ChatID:   m.Chat.ID,
+		UpdateID: u.UpdateID,
+		Channel:  "telegram",
+		Error:    m.NewChatMember.Status,
+	})
+}
+
+func (c *Client) handleUpdate(ctx context.Context, u botapi.Update) {
+	if err := c.rt.Handle(ctx, u); err != nil {
+		if ctx.Err() != nil {
+			slog.Info("telegram update canceled", "update_id", u.UpdateID)
+			return
+		}
+		slog.Error("telegram update", "error", Redact(err.Error(), c.token), "update_id", u.UpdateID)
+		if c.opts.OnError != nil {
+			c.opts.OnError(err)
+		}
+	}
+	if c.metrics != nil && c.pipe != nil && c.pipe.Queue != nil {
+		c.metrics.Set("bot_queue_depth", int64(c.pipe.Queue.Len()))
+	}
+}
+
 // StartPolling starts Telegram long polling and returns when ctx is canceled.
-// Start waits for in-flight handlers (go-telegram/bot v1.30+). The send queue
-// is then drained with ShutdownTimeout (default 30s).
+// The send queue is then drained with ShutdownTimeout (default 30s).
 func (c *Client) StartPolling(ctx context.Context) {
-	c.bot.Start(ctx)
+	err := core.Pump(ctx, c.api, func(ctx context.Context, u botapi.Update) error {
+		c.handleUpdate(ctx, u)
+		return nil
+	})
+	if err != nil && ctx.Err() == nil {
+		slog.Error("telegram polling", "error", Redact(err.Error(), c.token))
+	}
 	timeout := c.opts.ShutdownTimeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -587,46 +274,59 @@ func (c *Client) Shutdown(ctx context.Context) error {
 			first = err
 		}
 	}
-	if c.queue != nil {
-		if err := c.queue.Shutdown(ctx); err != nil && first == nil {
-			first = err
+	done := make(chan struct{})
+	go func() {
+		c.queueWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		if first == nil {
+			first = ctx.Err()
 		}
+		return first
+	}
+	if err := c.pipe.Drain(ctx, c.sender); err != nil && first == nil {
+		first = err
 	}
 	return first
 }
 
-// EnqueueBroadcast submits outbound messages at broadcast priority.
-func (c *Client) EnqueueBroadcast(ctx context.Context, msgs []botapi.OutgoingMessage) error {
-	if c.queue == nil {
-		return c.transport.apply(ctx, c.bot, msgs)
+// EnqueueBroadcast submits outbound methods at low (broadcast) priority.
+func (c *Client) EnqueueBroadcast(ctx context.Context, methods []botapi.Method) error {
+	if c.opts.AsyncQueue && c.pipe != nil {
+		for _, m := range methods {
+			c.pipe.EnqueuePriority(m, reliability.PriorityLow)
+		}
+		if c.metrics != nil && c.pipe.Queue != nil {
+			c.metrics.Set("bot_queue_depth", int64(c.pipe.Queue.Len()))
+		}
+		return nil
 	}
-	return c.queue.Submit(ctx, PriorityBroadcast, chatIDOf(msgs), ChatPrivate, msgs)
+	return c.Send(ctx, methods)
 }
 
-// Send implements delivery.TelegramSender (interactive priority when queued).
-func (c *Client) Send(ctx context.Context, msgs []botapi.OutgoingMessage) error {
-	if c.queue == nil {
-		return c.transport.apply(ctx, c.bot, msgs)
-	}
-	kind := ChatPrivate
-	id := chatIDOf(msgs)
-	if c.opts.Recipients != nil {
-		if r, ok := c.opts.Recipients.Get(id); ok {
-			kind = r.Kind
+// Send delivers methods through the reliability pipeline (interactive / PriorityOf).
+func (c *Client) Send(ctx context.Context, methods []botapi.Method) error {
+	for _, m := range methods {
+		if m == nil {
+			continue
+		}
+		if _, err := c.pipe.Send(ctx, c.sender, m); err != nil && !errors.Is(err, reliability.ErrRecipientInactive) {
+			return err
 		}
 	}
-	return c.queue.Submit(ctx, PriorityInteractive, id, kind, msgs)
+	return nil
 }
 
-// SendOutgoing is an alias for Send.
-func (c *Client) SendOutgoing(ctx context.Context, msgs []botapi.OutgoingMessage) error {
-	return c.Send(ctx, msgs)
-}
+// Pipeline exposes the reliability pipeline (inactive store, queue, limiter).
+func (c *Client) Pipeline() *reliability.Pipeline { return c.pipe }
 
-// Bot exposes the underlying go-telegram client for advanced callers.
-func (c *Client) Bot() *tgbot.Bot { return c.bot }
+// APITransport returns the HTTP Bot API client.
+func (c *Client) APITransport() *API { return c.api }
 
-// Do implements core.Sender using the HTTP Bot API client.
+// Do implements core.Sender using the HTTP Bot API client (retries, no pipeline).
 func (c *Client) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
 	if c == nil || c.api == nil {
 		return nil, fmt.Errorf("telegram: client has no API transport")
@@ -660,4 +360,65 @@ func RunPollingWithOptions(ctx context.Context, token string, gate *syncgate.Gat
 	}
 	client.StartPolling(ctx)
 	return nil
+}
+
+type sessionSender struct {
+	inner    core.Sender
+	inactive *reliability.InactiveStore
+	metrics  *metrics.Registry
+	events   events.Emitter
+	clk      clock.Clock
+}
+
+func (s *sessionSender) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
+	if s == nil || s.inner == nil {
+		return nil, fmt.Errorf("telegram: nil sender")
+	}
+	start := s.clk.Now()
+	raw, err := s.inner.Do(ctx, m)
+	chatID := botapi.MethodChatID(m)
+	MapAPIError(s.inactive, err, chatID)
+	if s.metrics != nil {
+		s.metrics.Observe("bot_send_latency_seconds", s.clk.Now().Sub(start), "channel", "telegram")
+		if err != nil {
+			s.metrics.Inc("bot_sends_total", "channel", "telegram", "result", "failed")
+		} else {
+			s.metrics.Inc("bot_sends_total", "channel", "telegram", "result", "ok")
+		}
+	}
+	if err != nil {
+		desc := Redact(err.Error())
+		var api *botapi.APIError
+		if errors.As(err, &api) && api.Code == 403 {
+			events.Emit(s.events, ctx, events.Event{
+				Type:    events.TypeRecipientBlocked,
+				At:      s.clk.Now(),
+				ChatID:  chatID,
+				Channel: "telegram",
+				Error:   "forbidden",
+			})
+		}
+		events.Emit(s.events, ctx, events.Event{
+			Type:    events.TypeDeliveryFailed,
+			At:      s.clk.Now(),
+			ChatID:  chatID,
+			Channel: "telegram",
+			Error:   desc,
+		})
+	}
+	return raw, err
+}
+
+type waitMetricsPolicy struct {
+	inner   reliability.Policy
+	metrics *metrics.Registry
+}
+
+func (p waitMetricsPolicy) Wait(ctx context.Context, key string) error {
+	start := time.Now()
+	err := p.inner.Wait(ctx, key)
+	if p.metrics != nil && time.Since(start) > time.Millisecond {
+		p.metrics.Inc("bot_rate_limit_waits_total")
+	}
+	return err
 }

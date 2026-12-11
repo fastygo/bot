@@ -25,7 +25,7 @@ func PriorityOf(m botapi.Method) Priority {
 	switch m.MethodName() {
 	case "answerCallbackQuery", "answerInlineQuery", "editMessageText", "editMessageReplyMarkup", "sendChatAction":
 		return PriorityHigh
-	case "setMyCommands", "setWebhook", "deleteWebhook", "getWebhookInfo", "getMe", "getUpdates":
+	case "setMyCommands", "setWebhook", "deleteWebhook", "getWebhookInfo", "getMe", "getUpdates", "setChatMenuButton":
 		return PriorityLow
 	default:
 		return PriorityNormal
@@ -68,6 +68,11 @@ func NewSendQueue() *SendQueue {
 }
 
 func (q *SendQueue) Push(m botapi.Method) {
+	q.PushPriority(m, PriorityOf(m))
+}
+
+// PushPriority enqueues m with an explicit priority (e.g. broadcasts as PriorityLow).
+func (q *SendQueue) PushPriority(m botapi.Method, pri Priority) {
 	if q == nil || m == nil {
 		return
 	}
@@ -77,7 +82,7 @@ func (q *SendQueue) Push(m botapi.Method) {
 		return
 	}
 	q.seq++
-	heap.Push(&q.h, &item{pri: PriorityOf(m), seq: q.seq, m: m})
+	heap.Push(&q.h, &item{pri: pri, seq: q.seq, m: m})
 	q.cond.Signal()
 }
 

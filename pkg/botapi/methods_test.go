@@ -2,6 +2,7 @@ package botapi
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,7 @@ func TestMethodNames(t *testing.T) {
 		{&DeleteWebhook{}, "deleteWebhook"},
 		{&GetWebhookInfo{}, "getWebhookInfo"},
 		{&GetUpdates{}, "getUpdates"},
+		{&SetChatMenuButton{}, "setChatMenuButton"},
 	}
 	for _, tc := range cases {
 		if got := tc.m.MethodName(); got != tc.name {
@@ -214,24 +216,21 @@ func TestChatIDJSON(t *testing.T) {
 	}
 }
 
-func TestOutgoingToMethod(t *testing.T) {
-	o := OutgoingMessage{
-		Kind:   OutgoingMessageKind,
-		ChatID: 7,
-		Text:   "hi",
-		ReplyMarkup: &LegacyMarkup{
-			InlineKeyboard: [][]InlineKeyboardButton{{{Text: "X", CallbackData: "x"}}},
-		},
-	}
-	m, err := o.ToMethod()
+func TestSetChatMenuButtonOmitsZeroChatID(t *testing.T) {
+	m := &SetChatMenuButton{MenuButton: &MenuButton{Type: MenuButtonWebApp, Text: "App"}}
+	raw, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sm := m.(*SendMessage)
-	if sm.Text != "hi" || sm.ChatID.Int64() != 7 {
-		t.Fatalf("%+v", sm)
+	if strings.Contains(string(raw), "chat_id") {
+		t.Fatalf("zero chat_id should be omitted: %s", raw)
 	}
-	if _, ok := sm.ReplyMarkup.(*InlineKeyboardMarkup); !ok {
-		t.Fatalf("markup %T", sm.ReplyMarkup)
+	m.ChatID = NewChatID(9)
+	raw, err = json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"chat_id":9`) {
+		t.Fatalf("expected chat_id: %s", raw)
 	}
 }

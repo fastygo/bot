@@ -25,3 +25,33 @@ func Redact(msg string, secrets ...string) string {
 func redactToken(msg, token string) string {
 	return Redact(msg, token)
 }
+
+type secretError struct {
+	err error
+	msg string
+}
+
+func (e *secretError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return e.msg
+}
+
+func (e *secretError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.err
+}
+
+func redactError(err error, secrets ...string) error {
+	if err == nil {
+		return nil
+	}
+	msg := Redact(err.Error(), secrets...)
+	if msg == err.Error() {
+		return err
+	}
+	return &secretError{err: err, msg: msg}
+}

@@ -9,25 +9,20 @@ import (
 	"net/http"
 
 	"github.com/fastygo/bot/pkg/botapi"
+	"github.com/fastygo/bot/pkg/core"
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/syncgate"
-	tgbot "github.com/go-telegram/bot"
-	"github.com/go-telegram/bot/models"
 )
 
 const maxWebhookBody = 1 << 20 // 1 MiB
 
-// HTTPHandler serves Telegram webhook updates without StartWebhook.
-// The secret token is compared in constant time. When Options.AsyncWebhook is
-// set, the handler acks 200 immediately and processes on a bounded worker pool
+// HTTPHandler serves Telegram webhook updates. The secret token is compared
+// in constant time (401 on mismatch). When Options.AsyncWebhook is set, the
+// handler acks 200 immediately and processes on a bounded worker pool
 // (backpressure waits on the request context; 503 if the pool is shutting down).
 func (c *Client) HTTPHandler() http.Handler {
-	return webhookHTTPHandler(c.bot, c.opts.WebhookSecretToken, c.pool)
-}
-
-func webhookHTTPHandler(bot *tgbot.Bot, secret string, pool *workerPool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !secretOK(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), secret) {
+		if !secretOK(r.Header.Get("X-Telegram-Bot-Api-Secret-Token"), c.opts.WebhookSecretToken) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -40,20 +35,20 @@ func webhookHTTPHandler(bot *tgbot.Bot, secret string, pool *workerPool) http.Ha
 			http.Error(w, "payload too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		update := &models.Update{}
-		if err := json.Unmarshal(body, update); err != nil {
+		var u botapi.Update
+		if err := json.Unmarshal(body, &u); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		if pool != nil {
-			if err := pool.enqueue(r.Context(), update); err != nil {
+		if c.pool != nil {
+			if err := c.pool.enqueue(r.Context(), u); err != nil {
 				http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		bot.ProcessUpdate(r.Context(), update)
+		c.handleUpdate(r.Context(), u)
 		w.WriteHeader(http.StatusOK)
 	})
 }
@@ -97,52 +92,47 @@ func WebhookHandlerWithOptions(token string, gate *syncgate.Gate, engineBot *eng
 
 // SetWebhook registers the bot webhook with Telegram.
 func (c *Client) SetWebhook(ctx context.Context, cfg botapi.WebhookConfig) error {
-	return setWebhook(ctx, c.bot, cfg, c.opts)
+	return setWebhook(ctx, c.api, cfg, c.opts)
 }
 
 // DeleteWebhook removes the bot webhook. Long polling can then be used.
 func (c *Client) DeleteWebhook(ctx context.Context, dropPending bool) error {
-	return deleteWebhook(ctx, c.bot, dropPending)
+	return deleteWebhook(ctx, c.api, dropPending)
 }
 
 // GetWebhookInfo returns the current webhook status from Telegram.
 func (c *Client) GetWebhookInfo(ctx context.Context) (*botapi.WebhookInfo, error) {
-	return getWebhookInfo(ctx, c.bot)
+	return getWebhookInfo(ctx, c.api)
 }
 
 // SetWebhook registers a webhook using a short-lived Bot API client.
 func SetWebhook(ctx context.Context, token string, cfg botapi.WebhookConfig) error {
-	bot, err := webhookAPIBot(token, Options{SkipGetMe: true})
+	api, err := NewAPI(token)
 	if err != nil {
 		return err
 	}
-	return setWebhook(ctx, bot, cfg, Options{})
+	return setWebhook(ctx, api, cfg, Options{})
 }
 
 // DeleteWebhook removes a webhook using a short-lived Bot API client.
 func DeleteWebhook(ctx context.Context, token string, dropPending bool) error {
-	bot, err := webhookAPIBot(token, Options{SkipGetMe: true})
+	api, err := NewAPI(token)
 	if err != nil {
 		return err
 	}
-	return deleteWebhook(ctx, bot, dropPending)
+	return deleteWebhook(ctx, api, dropPending)
 }
 
 // GetWebhookInfo fetches webhook status using a short-lived Bot API client.
 func GetWebhookInfo(ctx context.Context, token string) (*botapi.WebhookInfo, error) {
-	bot, err := webhookAPIBot(token, Options{SkipGetMe: true})
+	api, err := NewAPI(token)
 	if err != nil {
 		return nil, err
 	}
-	return getWebhookInfo(ctx, bot)
+	return getWebhookInfo(ctx, api)
 }
 
-func webhookAPIBot(token string, opts Options) (*tgbot.Bot, error) {
-	opts.SkipGetMe = true
-	return newBot(token, New(nil, nil), opts)
-}
-
-func setWebhook(ctx context.Context, bot *tgbot.Bot, cfg botapi.WebhookConfig, opts Options) error {
+func setWebhook(ctx context.Context, api *API, cfg botapi.WebhookConfig, opts Options) error {
 	if cfg.URL == "" {
 		return fmt.Errorf("telegram: webhook url is required")
 	}
@@ -154,52 +144,26 @@ func setWebhook(ctx context.Context, bot *tgbot.Bot, cfg botapi.WebhookConfig, o
 	if secret == "" {
 		secret = opts.WebhookSecretToken
 	}
-	params := &tgbot.SetWebhookParams{
+	_, err := api.Do(ctx, &botapi.SetWebhook{
 		URL:                cfg.URL,
 		IPAddress:          cfg.IPAddress,
 		MaxConnections:     cfg.MaxConnections,
 		AllowedUpdates:     allowed,
 		DropPendingUpdates: cfg.DropPendingUpdates,
 		SecretToken:        secret,
-	}
-	return callAPI(ctx, func() error {
-		_, err := bot.SetWebhook(ctx, params)
-		return err
 	})
+	return err
 }
 
-func deleteWebhook(ctx context.Context, bot *tgbot.Bot, dropPending bool) error {
-	params := &tgbot.DeleteWebhookParams{DropPendingUpdates: dropPending}
-	return callAPI(ctx, func() error {
-		_, err := bot.DeleteWebhook(ctx, params)
-		return err
-	})
+func deleteWebhook(ctx context.Context, api *API, dropPending bool) error {
+	_, err := api.Do(ctx, &botapi.DeleteWebhook{DropPendingUpdates: dropPending})
+	return err
 }
 
-func getWebhookInfo(ctx context.Context, bot *tgbot.Bot) (*botapi.WebhookInfo, error) {
-	var info *models.WebhookInfo
-	err := callAPI(ctx, func() error {
-		got, err := bot.GetWebhookInfo(ctx)
-		if err != nil {
-			return err
-		}
-		info = got
-		return nil
-	})
+func getWebhookInfo(ctx context.Context, api *API) (*botapi.WebhookInfo, error) {
+	info, err := core.DoDecode[botapi.WebhookInfo](ctx, api, &botapi.GetWebhookInfo{})
 	if err != nil {
 		return nil, err
 	}
-	if info == nil {
-		return &botapi.WebhookInfo{}, nil
-	}
-	return &botapi.WebhookInfo{
-		URL:                  info.URL,
-		HasCustomCertificate: info.HasCustomCertificate,
-		PendingUpdateCount:   info.PendingUpdateCount,
-		IPAddress:            info.IPAddress,
-		LastErrorDate:        int64(info.LastErrorDate),
-		LastErrorMessage:     info.LastErrorMessage,
-		MaxConnections:       info.MaxConnections,
-		AllowedUpdates:       append([]string(nil), info.AllowedUpdates...),
-	}, nil
+	return &info, nil
 }

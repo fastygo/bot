@@ -6,194 +6,75 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/fastygo/bot/pkg/botapi"
-	"github.com/fastygo/bot/pkg/clock"
 	"github.com/fastygo/bot/pkg/engine"
 	"github.com/fastygo/bot/pkg/metrics"
-	tgbot "github.com/go-telegram/bot"
-	"github.com/go-telegram/bot/models"
+	"github.com/fastygo/bot/pkg/reliability"
 )
-
-func TestMemoryDedupTTL(t *testing.T) {
-	d := NewMemoryDedup(time.Second)
-	now := time.Unix(10, 0)
-	if d.Seen(1, now) {
-		t.Fatal("first seen")
-	}
-	if !d.Seen(1, now.Add(500*time.Millisecond)) {
-		t.Fatal("duplicate")
-	}
-	if d.Seen(1, now.Add(2*time.Second)) {
-		t.Fatal("expired should be new")
-	}
-	if d.Seen(2, now) {
-		t.Fatal("other id")
-	}
-}
-
-func TestLimiterPerChatFakeClock(t *testing.T) {
-	clk := clock.NewFake(time.Unix(1_000, 0))
-	lim := NewLimiter(clk, nil)
-	ctx := context.Background()
-	if err := lim.Wait(ctx, 7, ChatPrivate); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- lim.Wait(ctx, 7, ChatPrivate) }()
-	select {
-	case <-done:
-		t.Fatal("second wait returned before Advance")
-	case <-time.After(30 * time.Millisecond):
-	}
-	clk.Advance(time.Second)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("did not wake")
-	}
-}
-
-func TestLimiterGroupWindowFakeClock(t *testing.T) {
-	clk := clock.NewFake(time.Unix(5_000, 0))
-	lim := NewLimiter(clk, nil)
-	ctx := context.Background()
-	for i := 0; i < GroupWindowN; i++ {
-		if err := lim.Wait(ctx, 9, ChatGroup); err != nil {
-			t.Fatal(err)
-		}
-		clk.Advance(PerChatInterval)
-	}
-	done := make(chan error, 1)
-	go func() { done <- lim.Wait(ctx, 9, ChatGroup) }()
-	select {
-	case <-done:
-		t.Fatal("21st group message should wait")
-	case <-time.After(30 * time.Millisecond):
-	}
-	clk.Advance(GroupWindow)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("group window did not release")
-	}
-}
-
-func TestSendQueuePriorityAndShutdown(t *testing.T) {
-	var mu sync.Mutex
-	var order []string
-	send := func(_ context.Context, msgs []botapi.OutgoingMessage) error {
-		mu.Lock()
-		defer mu.Unlock()
-		order = append(order, msgs[0].Text)
-		return nil
-	}
-	clk := clock.NewFake(time.Unix(1, 0))
-	q := NewSendQueue(QueueConfig{Size: 8, Workers: 1}, nil, nil, send, nil, clk)
-	ctx := context.Background()
-	if err := q.Submit(ctx, PriorityBroadcast, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(1, "b", nil)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.Submit(ctx, PriorityInteractive, 1, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(1, "i", nil)}); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(order) != 2 {
-		t.Fatalf("order = %v", order)
-	}
-}
-
-func TestSendQueueSkipsInactive(t *testing.T) {
-	called := 0
-	send := func(context.Context, []botapi.OutgoingMessage) error {
-		called++
-		return nil
-	}
-	rec := NewMemoryRecipients()
-	rec.Set(Recipient{ChatID: 5, Status: RecipientInactive})
-	q := NewSendQueue(QueueConfig{Size: 4, Workers: 1}, nil, rec, send, nil, clock.Real())
-	if err := q.Submit(context.Background(), PriorityInteractive, 5, ChatPrivate, []botapi.OutgoingMessage{botapi.OutgoingText(5, "x", nil)}); err != nil {
-		t.Fatal(err)
-	}
-	_ = q.Shutdown(context.Background())
-	if called != 0 {
-		t.Fatalf("called = %d", called)
-	}
-}
 
 func TestForbiddenMarksInactive(t *testing.T) {
 	api := newFakeAPI(t)
 	api.failThenOK("sendMessage", 403, 0)
-	rec := NewMemoryRecipients()
 	engineBot := engine.New(func(_ context.Context, c *engine.Context) error {
 		c.Reply("hi", nil)
 		return nil
 	})
 	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engineBot, Options{
-		SkipGetMe:  true,
-		ServerURL:  api.url(),
-		Recipients: rec,
+		ServerURL: api.url(),
+		Pipeline:  reliability.NewPipeline(nil),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = client.transport.Process(context.Background(), client.bot, &models.Update{
-		ID: 1,
-		Message: &models.Message{
-			ID: 1, Date: 1, Chat: models.Chat{ID: 44, Type: models.ChatTypePrivate},
-			From: &models.User{ID: 44, FirstName: "A"}, Text: "x",
+	client.handleUpdate(context.Background(), botapi.Update{
+		UpdateID: 1,
+		Message: &botapi.Message{
+			MessageID: 1, Date: 1, Chat: botapi.Chat{ID: 44, Type: botapi.ChatTypePrivate},
+			From: &botapi.User{ID: 44, FirstName: "A"}, Text: "x",
 		},
 	})
-	if err == nil {
-		t.Fatal("expected forbidden")
+	if !client.Pipeline().Inactive.IsInactive(44) {
+		t.Fatal("403 should mark chat inactive")
 	}
-	if !errors.Is(err, tgbot.ErrorForbidden) {
-		t.Fatalf("err = %v", err)
+	var apiErr *botapi.APIError
+	if err := client.Send(context.Background(), []botapi.Method{
+		&botapi.SendMessage{ChatID: botapi.NewChatID(44), Text: "again"},
+	}); err != nil && !errors.Is(err, reliability.ErrRecipientInactive) {
+		if errors.As(err, &apiErr) {
+			t.Fatalf("send after inactive: %v", err)
+		}
 	}
-	got, ok := rec.Get(44)
-	if !ok || got.Status != RecipientInactive {
-		t.Fatalf("recipient = %+v ok=%v", got, ok)
+	if api.count("sendMessage") != 1 {
+		t.Fatalf("inactive send should be skipped, methods=%v", api.methods())
 	}
 }
 
 func TestMyChatMemberBlocked(t *testing.T) {
-	rec := NewMemoryRecipients()
+	api := newFakeAPI(t)
 	engineBot := engine.New(func(context.Context, *engine.Context) error { return nil })
-	tr := NewWithOptions(syncedGate(), engineBot, Options{Recipients: rec})
-	err := tr.Process(context.Background(), nil, &models.Update{
-		ID: 3,
-		MyChatMember: &models.ChatMemberUpdated{
-			Chat: models.Chat{ID: 99, Type: models.ChatTypePrivate},
-			From: models.User{ID: 99, FirstName: "U"},
-			NewChatMember: models.ChatMember{
-				Type:   models.ChatMemberTypeBanned,
-				Banned: &models.ChatMemberBanned{Status: models.ChatMemberTypeBanned, User: &models.User{ID: 99, FirstName: "U"}},
-			},
-			OldChatMember: models.ChatMember{
-				Type:   models.ChatMemberTypeMember,
-				Member: &models.ChatMemberMember{Status: models.ChatMemberTypeMember, User: &models.User{ID: 99}},
-			},
-		},
+	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engineBot, Options{
+		ServerURL: api.url(),
+		Pipeline:  reliability.NewPipeline(nil),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := rec.Get(99)
-	if !ok || got.Status != RecipientInactive {
-		t.Fatalf("got %+v ok=%v", got, ok)
+	client.handleUpdate(context.Background(), botapi.Update{
+		UpdateID: 3,
+		MyChatMember: &botapi.ChatMemberUpdated{
+			Chat: botapi.Chat{ID: 99, Type: botapi.ChatTypePrivate},
+			From: botapi.User{ID: 99, FirstName: "U"},
+			NewChatMember: botapi.ChatMember{
+				Status: botapi.ChatMemberStatusKicked,
+				User:   botapi.User{ID: 99, FirstName: "U"},
+			},
+		},
+	})
+	if !client.Pipeline().Inactive.IsInactive(99) {
+		t.Fatal("kicked should mark inactive")
 	}
 }
 
@@ -203,14 +84,17 @@ func TestDedupDropsSecondUpdate(t *testing.T) {
 		n++
 		return nil
 	})
-	tr := NewWithOptions(syncedGate(), engineBot, Options{Dedup: NewMemoryDedup(time.Hour)})
-	u := &models.Update{ID: 8, Message: &models.Message{Chat: models.Chat{ID: 1, Type: models.ChatTypePrivate}, Text: "a"}}
-	if err := tr.Process(context.Background(), nil, u); err != nil {
+	api := newFakeAPI(t)
+	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engineBot, Options{
+		ServerURL: api.url(),
+		Pipeline:  reliability.NewPipeline(nil),
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.Process(context.Background(), nil, u); err != nil {
-		t.Fatal(err)
-	}
+	u := botapi.Update{UpdateID: 8, Message: &botapi.Message{Chat: botapi.Chat{ID: 1, Type: botapi.ChatTypePrivate}, Text: "a"}}
+	client.handleUpdate(context.Background(), u)
+	client.handleUpdate(context.Background(), u)
 	if n != 1 {
 		t.Fatalf("handled %d", n)
 	}
@@ -225,11 +109,11 @@ func TestAsyncWebhookAcksThenProcesses(t *testing.T) {
 	})
 	api := newFakeAPI(t)
 	client, err := NewClient("123456:TESTTOKEN", gate, engineBot, Options{
-		SkipGetMe:          true,
 		ServerURL:          api.url(),
 		WebhookSecretToken: "secret",
 		AsyncWebhook:       true,
 		WebhookQueueSize:   4,
+		Pipeline:           reliability.NewPipeline(nil),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,27 +136,6 @@ func TestAsyncWebhookAcksThenProcesses(t *testing.T) {
 	}
 }
 
-func TestMapUpdateMyChatMember(t *testing.T) {
-	got := MapUpdate(&models.Update{
-		ID: 1,
-		MyChatMember: &models.ChatMemberUpdated{
-			Chat: models.Chat{ID: 2, Type: models.ChatTypePrivate},
-			From: models.User{ID: 3, FirstName: "A"},
-			NewChatMember: models.ChatMember{
-				Type:   models.ChatMemberTypeMember,
-				Member: &models.ChatMemberMember{User: &models.User{ID: 3, FirstName: "A"}},
-			},
-		},
-	})
-	if got.MyChatMember == nil || got.MyChatMember.NewChatMember.Status != "member" || got.MyChatMember.Chat.ID != 2 {
-		t.Fatalf("%+v", got.MyChatMember)
-	}
-	ctx := engine.NewContext(got)
-	if ctx.ChatID != 2 || ctx.From == nil || ctx.From.ID != 3 {
-		t.Fatalf("engine %+v", ctx)
-	}
-}
-
 func TestDefaultAllowedUpdatesIncludesMembers(t *testing.T) {
 	got := strings.Join(DefaultAllowedUpdates(), ",")
 	if !strings.Contains(got, "my_chat_member") || !strings.Contains(got, "chat_member") {
@@ -291,13 +154,15 @@ func TestRedactBotTokenPattern(t *testing.T) {
 func TestClientSend(t *testing.T) {
 	api := newFakeAPI(t)
 	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
-		SkipGetMe: true,
 		ServerURL: api.url(),
+		Pipeline:  reliability.NewPipeline(nil),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Send(context.Background(), []botapi.OutgoingMessage{botapi.OutgoingText(1, "hi", nil)}); err != nil {
+	if err := client.Send(context.Background(), []botapi.Method{
+		&botapi.SendMessage{ChatID: botapi.NewChatID(1), Text: "hi"},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if api.count("sendMessage") != 1 {
@@ -309,8 +174,8 @@ func TestSetChatMenuButton(t *testing.T) {
 	api := newFakeAPI(t)
 	api.result["setChatMenuButton"] = `true`
 	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
-		SkipGetMe: true,
 		ServerURL: api.url(),
+		Pipeline:  reliability.NewPipeline(nil),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -321,22 +186,56 @@ func TestSetChatMenuButton(t *testing.T) {
 	if api.count("setChatMenuButton") != 1 {
 		t.Fatalf("methods %v", api.methods())
 	}
+	body := api.bodyOf("setChatMenuButton")
+	if _, ok := body["chat_id"]; ok {
+		t.Fatalf("default menu button should omit chat_id: %v", body)
+	}
 }
 
-func TestMetricsRateLimitWait(t *testing.T) {
+func TestMetricsOnSend(t *testing.T) {
 	var m metrics.Registry
-	clk := clock.NewFake(time.Unix(1, 0))
-	lim := NewLimiter(clk, &m)
-	_ = lim.Wait(context.Background(), 1, ChatPrivate)
-	done := make(chan struct{})
-	go func() {
-		_ = lim.Wait(context.Background(), 1, ChatPrivate)
-		close(done)
-	}()
-	time.Sleep(20 * time.Millisecond)
-	clk.Advance(time.Second)
-	<-done
-	if m.Get("bot_rate_limit_waits_total") < 1 {
-		t.Fatalf("waits = %d", m.Get("bot_rate_limit_waits_total"))
+	api := newFakeAPI(t)
+	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
+		ServerURL: api.url(),
+		Metrics:   &m,
+		Pipeline:  reliability.NewPipeline(nil),
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := client.Send(context.Background(), []botapi.Method{
+		&botapi.SendMessage{ChatID: botapi.NewChatID(1), Text: "hi"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m.Get("bot_sends_total", "channel", "telegram", "result", "ok") < 1 {
+		t.Fatalf("sends = %d", m.Get("bot_sends_total", "channel", "telegram", "result", "ok"))
+	}
+}
+
+func TestEnqueueBroadcastAsyncQueue(t *testing.T) {
+	api := newFakeAPI(t)
+	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
+		ServerURL:  api.url(),
+		AsyncQueue: true,
+		Pipeline:   reliability.NewPipeline(nil),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.EnqueueBroadcast(context.Background(), []botapi.Method{
+		&botapi.SendMessage{ChatID: botapi.NewChatID(1), Text: "blast"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if api.count("sendMessage") >= 1 {
+			_ = client.Shutdown(context.Background())
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_ = client.Shutdown(context.Background())
+	t.Fatalf("broadcast not sent, methods=%v", api.methods())
 }

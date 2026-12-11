@@ -51,24 +51,14 @@ func main() {
 		if token == "" {
 			log.Fatal("TELEGRAM_BOT_TOKEN is required when BOT_TRANSPORT=telegram")
 		}
-		client, err := telegram.NewAPI(token)
+		client, err := telegram.NewClient(token, nil, bot, telegram.Options{
+			OnError: func(err error) { log.Printf("send: %s", telegram.Redact(err.Error())) },
+		})
 		if err != nil {
 			log.Fatal(err)
 		}
-		pipe := reliability.NewPipeline(telegram.NewPolicy())
-		rt := runtime.New(runtime.Config{
-			Bot:      bot,
-			Source:   client,
-			Sender:   telegram.GuardSender(client, pipe.Inactive),
-			Pipeline: pipe,
-			Adapter:  adapter.New(adapter.Telegram),
-			OnUpdate: func(u botapi.Update) { telegram.MapMyChatMember(pipe.Inactive, u) },
-			OnError:  func(err error) { log.Printf("send: %v", err) },
-		})
 		log.Printf("telegram transport (swap BOT_TRANSPORT=local for the PWA hub)")
-		if err := rt.Run(ctx); err != nil && ctx.Err() == nil {
-			log.Fatal(err)
-		}
+		client.StartPolling(ctx)
 	default:
 		runLocal(ctx, bot)
 	}

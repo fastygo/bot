@@ -192,7 +192,12 @@ func TestNewContext_InlineQueryAndChosenResult(t *testing.T) {
 	if c.InlineQueryID != "iq" || c.Text != "cats" || c.From.ID != 3 {
 		t.Fatalf("inline query context: %+v", c)
 	}
-	c.AnswerInline([]botapi.InlineQueryResult{botapi.InlineArticle("1", "Cat", "A cat")})
+	c.AnswerInline([]botapi.InlineQueryResult{botapi.InlineQueryResultArticle{
+		Type:                "article",
+		ID:                  "1",
+		Title:               "Cat",
+		InputMessageContent: botapi.InputTextMessageContent{MessageText: "A cat"},
+	}})
 	got := c.Replies()
 	if len(got) != 1 {
 		t.Fatalf("answer inline: %+v", got)

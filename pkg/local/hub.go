@@ -440,6 +440,8 @@ func (h *Hub) dispatch(ctx context.Context, token string, m botapi.Method) botap
 		return h.doDeleteMessage(token, v)
 	case *botapi.SetMyCommands:
 		return h.doSetMyCommands(token, v)
+	case *botapi.SetChatMenuButton:
+		return botapi.OKResult(true)
 	default:
 		return botapi.ErrorResult(404, "Not Found")
 	}

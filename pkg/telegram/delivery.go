@@ -9,13 +9,12 @@ import (
 	"github.com/fastygo/bot/pkg/link"
 )
 
-// SenderFunc sends portable outgoing messages (implemented by Client.Send).
-type SenderFunc func(ctx context.Context, msgs []botapi.OutgoingMessage) error
+// SenderFunc sends Bot API methods (implemented by Client.Send).
+type SenderFunc func(ctx context.Context, methods []botapi.Method) error
 
-// DeliveryChannel delivers via the Telegram Bot API. It used to live in
-// pkg/delivery; Telegram identity mapping is transport-specific.
+// DeliveryChannel delivers via the Telegram Bot API.
 type DeliveryChannel struct {
-	SendTo   func(ctx context.Context, msgs []botapi.OutgoingMessage) error
+	SendTo   func(ctx context.Context, methods []botapi.Method) error
 	Identity link.Store
 	Active   func(chatID int64) bool
 }
@@ -45,7 +44,7 @@ func (c *DeliveryChannel) Send(ctx context.Context, userID string, msg delivery.
 	if c.SendTo == nil {
 		return errors.New("telegram: sender is nil")
 	}
-	return c.SendTo(ctx, delivery.ToOutgoing(msg, chatID))
+	return c.SendTo(ctx, delivery.ToMethods(msg, chatID))
 }
 
 func (c *DeliveryChannel) chatID(userID string) (int64, bool) {
@@ -57,9 +56,18 @@ func (c *DeliveryChannel) chatID(userID string) (int64, bool) {
 }
 
 // ClientSend adapts Client.Send to DeliveryChannel.SendTo.
-func ClientSend(c *Client) func(ctx context.Context, msgs []botapi.OutgoingMessage) error {
+func ClientSend(c *Client) func(ctx context.Context, methods []botapi.Method) error {
 	if c == nil {
 		return nil
 	}
 	return c.Send
+}
+
+// InactiveActive reports whether a chat is still deliverable according to the
+// reliability inactive store.
+func InactiveActive(store interface{ IsInactive(int64) bool }) func(int64) bool {
+	if store == nil {
+		return func(int64) bool { return true }
+	}
+	return func(id int64) bool { return !store.IsInactive(id) }
 }

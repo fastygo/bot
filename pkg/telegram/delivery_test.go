@@ -10,11 +10,11 @@ import (
 )
 
 type recSender struct {
-	last []botapi.OutgoingMessage
+	last []botapi.Method
 }
 
-func (r *recSender) send(_ context.Context, msgs []botapi.OutgoingMessage) error {
-	r.last = msgs
+func (r *recSender) send(_ context.Context, methods []botapi.Method) error {
+	r.last = methods
 	return nil
 }
 
@@ -31,7 +31,11 @@ func TestDeliveryChannelUsesIdentity(t *testing.T) {
 	if err := ch.Send(context.Background(), "alice", delivery.Message{Text: "yo"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.last) != 1 || s.last[0].ChatID != 77 || s.last[0].Text != "yo" {
+	if len(s.last) != 1 {
 		t.Fatalf("%+v", s.last)
+	}
+	sm, ok := s.last[0].(*botapi.SendMessage)
+	if !ok || sm.ChatID.Int64() != 77 || sm.Text != "yo" {
+		t.Fatalf("%+v", s.last[0])
 	}
 }

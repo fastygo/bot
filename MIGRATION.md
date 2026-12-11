@@ -23,29 +23,32 @@ Telegram JSON `"date":1700000000` now unmarshals. `time.Time` previously failed.
 ## Outgoing methods instead of `OutgoingMessage`
 
 Engine handlers queue `botapi.Method` values (`sendMessage`, `editMessageText`, …).
+The `OutgoingMessage` shim, `LegacyMarkup`, `ToMethod` / `OutgoingFromMethod` /
+`MethodsFromOutgoing`, and `OutgoingText` / `OutgoingSendPhoto` / `OutgoingCallback`
+/ `OutgoingEdit` / `OutgoingInline` constructors are **removed**.
 
 ```go
 // before
 c.Reply("hi", &botapi.ReplyMarkup{InlineKeyboard: [][]botapi.InlineKeyboardButton{{{Text: "OK", CallbackData: "ok"}}}})
 out := []botapi.OutgoingMessage
+_ = client.Send(ctx, out)
 
 // after
 c.Reply("hi", &botapi.InlineKeyboardMarkup{InlineKeyboard: [][]botapi.InlineKeyboardButton{{{Text: "OK", CallbackData: "ok"}}}})
 out := []botapi.Method
+_ = client.Send(ctx, out)
 ```
 
 `engine.Bot.Handle` returns `[]botapi.Method`. Helpers:
 
 - `c.Reply`, `c.AnswerCallback`, `c.EditMessage`, `c.SendChatAction`, `c.Do(m)`
 
-Compat shim: `botapi.OutgoingMessage.ToMethod()`, `botapi.OutgoingFromMethod`,
-and `botapi.MethodsFromOutgoing`. The mixed `botapi.ReplyMarkup` struct is now
-`botapi.LegacyMarkup`. Helper constructors that used to share Method type names
-are `OutgoingText`, `OutgoingSendPhoto`, `OutgoingCallback`, `OutgoingEdit`,
-`OutgoingInline`, …
+`telegram.Client.Send` / `EnqueueBroadcast` and `delivery.ToMethods` take
+`[]botapi.Method`. `telegram.API` / `Client.Do` POST Method JSON.
 
-`telegram.Client` (go-telegram session) still sends `[]OutgoingMessage`.
-`telegram.API` / `Client.Do` speak Method JSON. Convert at the boundary.
+Media envelopes `botapi.OutgoingPhoto` / `OutgoingDocument` / `OutgoingVideo`
+remain for `delivery.Message` (file_id or HTTP URL via `FileRef()`). Raw byte
+uploads are not represented on Method JSON.
 
 ## Reply markup types
 
@@ -69,12 +72,36 @@ type Sender interface {
 }
 ```
 
-`telegram.API` and `telegram.Client` both implement them (`Client` embeds an
-HTTP API for `Do`/`Updates`; `StartPolling` still uses go-telegram/bot).
+`telegram.API` and `telegram.Client` both implement them. `Client.StartPolling`,
+`Send`, and `HTTPHandler` use `telegram.API` plus `pkg/runtime` /
+`pkg/reliability` (go-telegram/bot is not on this path).
 `pkg/local.Source` / `pkg/local.Sender` implement them for the in-process hub.
 `pkg/adapter` no longer has `TelegramAdapter` / `PWAAdapter` types. Use
 `adapter.New(adapter.Telegram)` / `adapter.New(adapter.PWA)` for the sync-gate
 boundary, and construct transports in `pkg/telegram` / `pkg/local`.
+
+## telegram.Client reliability types
+
+Removed from `pkg/telegram`: `DedupStore` / `MemoryDedup` / `NewMemoryDedup`,
+`Recipient` / `RecipientStore` / `MemoryRecipients` / `NewMemoryRecipients`,
+`SendQueue` / `QueueConfig` / `PriorityBroadcast` / `ApplyOutgoing`,
+`Options.Dedup` / `Recipients` / `Queue` / `SkipGetMe`, `Client.Bot()`.
+
+Use instead:
+
+```go
+client, err := telegram.NewClient(token, gate, engineBot, telegram.Options{
+    WebhookSecretToken: os.Getenv("TELEGRAM_WEBHOOK_SECRET"),
+    AsyncWebhook:       true,
+    AsyncQueue:         true, // optional Method send queue
+    Metrics:            reg,
+})
+_ = client.Send(ctx, []botapi.Method{&botapi.SendMessage{ChatID: botapi.NewChatID(1), Text: "hi"}})
+active := !client.Pipeline().Inactive.IsInactive(chatID)
+```
+
+`Options.Pipeline` defaults to `reliability.NewPipeline(telegram.NewPolicy())`
+(update_id dedup, 403 / my_chat_member inactive store, ~30/s global + 1/s per chat).
 
 `link.DeepLink` / `link.OnStart` moved to `telegram.DeepLink` /
 `telegram.OnStartLink`. `delivery.TelegramChannel` is `telegram.DeliveryChannel`.
