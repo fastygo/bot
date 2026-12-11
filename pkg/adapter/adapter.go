@@ -1,4 +1,7 @@
-// Package adapter defines transports that feed Telegram-shaped updates into the engine.
+// Package adapter defines the sync-gated boundary that feeds Bot API updates
+// into the engine. Transport-specific constructors live in pkg/local (PWA /
+// in-process hub) and pkg/telegram — this package no longer names a
+// TelegramAdapter type.
 package adapter
 
 import (
@@ -9,61 +12,49 @@ import (
 	"github.com/fastygo/bot/pkg/syncgate"
 )
 
+// Name identifies a transport shell.
 type Name string
 
 const (
 	PWA      Name = "pwa"
 	Telegram Name = "telegram"
 	BuildY   Name = "buildy"
+	Local    Name = "local"
 )
 
-// Adapter converts shell-specific input into botapi.Update and renders replies.
+// Adapter converts shell-specific input into botapi.Update and collects Method replies.
 type Adapter interface {
 	Name() Name
 	ReadyForSession(g *syncgate.Gate) error
-	HandleUpdate(ctx context.Context, bot *engine.Bot, g *syncgate.Gate, u botapi.Update) ([]botapi.OutgoingMessage, error)
+	HandleUpdate(ctx context.Context, bot *engine.Bot, g *syncgate.Gate, u botapi.Update) ([]botapi.Method, error)
 }
 
-// Base embeds sync-before-session for all adapters.
+// Base embeds optional sync-before-session for all adapters.
+// A nil gate means the embedding app does not use blind sync — sessions run.
 type Base struct {
 	AdapterName Name
 }
+
+func New(name Name) Base { return Base{AdapterName: name} }
 
 func (b Base) Name() Name { return b.AdapterName }
 
 func (b Base) ReadyForSession(g *syncgate.Gate) error {
 	if g == nil {
-		return syncgate.ErrSessionDenied
+		return nil
 	}
 	return g.EnsureSynced()
 }
 
-func (b Base) HandleUpdate(ctx context.Context, bot *engine.Bot, g *syncgate.Gate, u botapi.Update) ([]botapi.OutgoingMessage, error) {
+func (b Base) HandleUpdate(ctx context.Context, bot *engine.Bot, g *syncgate.Gate, u botapi.Update) ([]botapi.Method, error) {
 	if err := b.ReadyForSession(g); err != nil {
 		return nil, err
 	}
 	return bot.Handle(ctx, u)
 }
 
-// PWAAdapter is the browser Telegram-like UX transport.
-type PWAAdapter struct{ Base }
+// NewBuildY returns the named stub for the BuildY embed surface. The embedder
+// owns the actual transport; this package only preserves the adapter name.
+func NewBuildY() Base { return New(BuildY) }
 
-func NewPWA() *PWAAdapter { return &PWAAdapter{Base: Base{AdapterName: PWA}} }
-
-// TelegramAdapter is the optional real Telegram Bot API transport.
-type TelegramAdapter struct{ Base }
-
-func NewTelegram() *TelegramAdapter {
-	return &TelegramAdapter{Base: Base{AdapterName: Telegram}}
-}
-
-// BuildYAdapter maps a BuildY agent session to the same bot instance.
-type BuildYAdapter struct{ Base }
-
-func NewBuildY() *BuildYAdapter { return &BuildYAdapter{Base: Base{AdapterName: BuildY}} }
-
-var (
-	_ Adapter = (*PWAAdapter)(nil)
-	_ Adapter = (*TelegramAdapter)(nil)
-	_ Adapter = (*BuildYAdapter)(nil)
-)
+var _ Adapter = Base{}

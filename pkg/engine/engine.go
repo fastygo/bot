@@ -20,10 +20,11 @@ type Context struct {
 	From            *botapi.User
 	Text            string
 	Data            string // callback data
+	Query           string // inline query text
 	InlineMessageID string
 	InlineQueryID   string
 
-	replies []botapi.OutgoingMessage
+	out []botapi.Method
 }
 
 func NewContext(u botapi.Update) *Context {
@@ -36,6 +37,12 @@ func NewContext(u botapi.Update) *Context {
 		if c.Text == "" {
 			c.Text = u.Message.Caption
 		}
+	}
+	if u.EditedMessage != nil && c.ChatID == 0 {
+		c.ChatID = u.EditedMessage.Chat.ID
+		c.MessageID = u.EditedMessage.MessageID
+		c.From = u.EditedMessage.From
+		c.Text = u.EditedMessage.Text
 	}
 	if u.CallbackQuery != nil {
 		from := u.CallbackQuery.From
@@ -51,6 +58,7 @@ func NewContext(u botapi.Update) *Context {
 		from := u.InlineQuery.From
 		c.From = &from
 		c.Text = u.InlineQuery.Query
+		c.Query = u.InlineQuery.Query
 		c.InlineQueryID = u.InlineQuery.ID
 	}
 	if u.ChosenInlineResult != nil {
@@ -74,57 +82,138 @@ func NewContext(u botapi.Update) *Context {
 	return c
 }
 
-func (c *Context) Reply(text string, markup *botapi.ReplyMarkup) {
-	c.replies = append(c.replies, botapi.SendMessage(botapi.ChatID(c.ChatID), text, markup))
+// Reply queues a sendMessage. markup may be nil.
+func (c *Context) Reply(text string, markup botapi.ReplyMarkup) {
+	c.out = append(c.out, &botapi.SendMessage{
+		ChatID:      botapi.NewChatID(c.ChatID),
+		Text:        text,
+		ReplyMarkup: markup,
+	})
 }
 
 // ReplyHTML sends a text reply with HTML parse_mode. Dynamic fragments must be
 // passed through botapi.EscapeHTML first.
-func (c *Context) ReplyHTML(text string, markup *botapi.ReplyMarkup) {
-	msg := botapi.SendMessage(botapi.ChatID(c.ChatID), text, markup)
-	msg.ParseMode = botapi.ParseModeHTML
-	c.replies = append(c.replies, msg)
+func (c *Context) ReplyHTML(text string, markup botapi.ReplyMarkup) {
+	c.out = append(c.out, &botapi.SendMessage{
+		ChatID:      botapi.NewChatID(c.ChatID),
+		Text:        text,
+		ParseMode:   botapi.ParseModeHTML,
+		ReplyMarkup: markup,
+	})
 }
 
 // ReplyMarkdownV2 sends a text reply with MarkdownV2 parse_mode. Dynamic
 // fragments must be passed through botapi.EscapeMarkdownV2 first.
-func (c *Context) ReplyMarkdownV2(text string, markup *botapi.ReplyMarkup) {
-	msg := botapi.SendMessage(botapi.ChatID(c.ChatID), text, markup)
-	msg.ParseMode = botapi.ParseModeMarkdownV2
-	c.replies = append(c.replies, msg)
+func (c *Context) ReplyMarkdownV2(text string, markup botapi.ReplyMarkup) {
+	c.out = append(c.out, &botapi.SendMessage{
+		ChatID:      botapi.NewChatID(c.ChatID),
+		Text:        text,
+		ParseMode:   botapi.ParseModeMarkdownV2,
+		ReplyMarkup: markup,
+	})
 }
 
 // EditText edits the current message. Inline callbacks with only
 // inline_message_id are edited via that id; chat messages use ChatID+MessageID.
-func (c *Context) EditText(text string, markup *botapi.ReplyMarkup) {
-	if c.InlineMessageID != "" {
-		c.replies = append(c.replies, botapi.EditInlineMessageText(c.InlineMessageID, text, markup))
-		return
-	}
-	c.replies = append(c.replies, botapi.EditMessageText(botapi.ChatID(c.ChatID), c.MessageID, text, markup))
+func (c *Context) EditText(text string, markup botapi.ReplyMarkup) {
+	c.out = append(c.out, &botapi.EditMessageText{
+		ChatID:          botapi.NewChatID(c.ChatID),
+		MessageID:       c.MessageID,
+		InlineMessageID: c.InlineMessageID,
+		Text:            text,
+		ReplyMarkup:     markup,
+	})
 }
 
+// AnswerCallback queues answerCallbackQuery.
 func (c *Context) AnswerCallback(text string, showAlert bool) {
 	id := ""
 	if c.Update.CallbackQuery != nil {
 		id = c.Update.CallbackQuery.ID
 	}
-	c.replies = append(c.replies, botapi.AnswerCallbackQuery(id, text, showAlert))
+	if id == "" {
+		return
+	}
+	c.out = append(c.out, &botapi.AnswerCallbackQuery{
+		CallbackQueryID: id,
+		Text:            text,
+		ShowAlert:       showAlert,
+	})
 }
 
-func (c *Context) SendPhoto(photo botapi.OutgoingPhoto, markup *botapi.ReplyMarkup) {
-	c.replies = append(c.replies, botapi.SendPhoto(botapi.ChatID(c.ChatID), photo, markup))
+// EditMessage queues editMessageText against the callback message or last known id.
+func (c *Context) EditMessage(text string, markup botapi.ReplyMarkup) {
+	messageID := c.MessageID
+	if messageID == 0 {
+		if c.Update.CallbackQuery != nil && c.Update.CallbackQuery.Message != nil {
+			messageID = c.Update.CallbackQuery.Message.MessageID
+		} else if c.Update.Message != nil {
+			messageID = c.Update.Message.MessageID
+		} else if c.UpdatedEdited() {
+			messageID = c.Update.EditedMessage.MessageID
+		}
+	}
+	c.out = append(c.out, &botapi.EditMessageText{
+		ChatID:          botapi.NewChatID(c.ChatID),
+		MessageID:       messageID,
+		InlineMessageID: c.InlineMessageID,
+		Text:            text,
+		ReplyMarkup:     markup,
+	})
 }
 
+func (c *Context) UpdatedEdited() bool { return c.Update.EditedMessage != nil }
+
+// SendChatAction queues sendChatAction.
+func (c *Context) SendChatAction(action string) {
+	c.out = append(c.out, &botapi.SendChatAction{
+		ChatID: botapi.NewChatID(c.ChatID),
+		Action: action,
+	})
+}
+
+// SendPhoto queues sendPhoto. FileID or URL should be set on photo.
+func (c *Context) SendPhoto(photo botapi.OutgoingPhoto, markup botapi.ReplyMarkup) {
+	ref := photo.FileID
+	if ref == "" {
+		ref = photo.URL
+	}
+	c.out = append(c.out, &botapi.SendPhoto{
+		ChatID:      botapi.NewChatID(c.ChatID),
+		Photo:       ref,
+		Caption:     photo.Caption,
+		ReplyMarkup: markup,
+	})
+}
+
+// AnswerInline queues answerInlineQuery.
 func (c *Context) AnswerInline(results []botapi.InlineQueryResult) {
-	c.replies = append(c.replies, botapi.AnswerInlineQuery(c.InlineQueryID, results))
+	raw, err := botapi.MarshalInlineResults(results...)
+	if err != nil {
+		return
+	}
+	c.out = append(c.out, &botapi.AnswerInlineQuery{
+		InlineQueryID: c.InlineQueryID,
+		Results:       raw,
+	})
 }
 
-func (c *Context) Replies() []botapi.OutgoingMessage {
-	out := make([]botapi.OutgoingMessage, len(c.replies))
-	copy(out, c.replies)
+// Do queues an arbitrary Bot API method.
+func (c *Context) Do(m botapi.Method) {
+	if m != nil {
+		c.out = append(c.out, m)
+	}
+}
+
+// Methods returns a copy of queued Bot API methods.
+func (c *Context) Methods() []botapi.Method {
+	out := make([]botapi.Method, len(c.out))
+	copy(out, c.out)
 	return out
 }
+
+// Replies is a compatibility alias for Methods.
+func (c *Context) Replies() []botapi.Method { return c.Methods() }
 
 // Bot is a small middleware stack over handlers.
 type Bot struct {
@@ -136,14 +225,17 @@ func New(handler Handler, mw ...Middleware) *Bot {
 	return &Bot{handler: handler, middlewares: mw}
 }
 
-func (b *Bot) Handle(ctx context.Context, u botapi.Update) ([]botapi.OutgoingMessage, error) {
+func (b *Bot) Handle(ctx context.Context, u botapi.Update) ([]botapi.Method, error) {
 	c := NewContext(u)
 	h := b.handler
+	if h == nil {
+		h = func(context.Context, *Context) error { return nil }
+	}
 	for i := len(b.middlewares) - 1; i >= 0; i-- {
 		h = b.middlewares[i](h)
 	}
 	if err := h(ctx, c); err != nil {
 		return nil, err
 	}
-	return c.Replies(), nil
+	return c.Methods(), nil
 }
