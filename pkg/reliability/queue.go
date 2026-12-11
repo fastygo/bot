@@ -60,6 +60,7 @@ type SendQueue struct {
 	closed bool
 }
 
+// NewSendQueue returns an empty queue.
 func NewSendQueue() *SendQueue {
 	q := &SendQueue{}
 	q.cond = sync.NewCond(&q.mu)
@@ -67,6 +68,7 @@ func NewSendQueue() *SendQueue {
 	return q
 }
 
+// Push enqueues m with the priority from PriorityOf.
 func (q *SendQueue) Push(m botapi.Method) {
 	q.PushPriority(m, PriorityOf(m))
 }
@@ -110,6 +112,7 @@ func (q *SendQueue) Pop(ctx context.Context) (botapi.Method, bool) {
 	return it.m, true
 }
 
+// Close wakes all waiters; Pop then drains and returns false.
 func (q *SendQueue) Close() {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -117,6 +120,7 @@ func (q *SendQueue) Close() {
 	q.cond.Broadcast()
 }
 
+// Len returns the number of queued methods.
 func (q *SendQueue) Len() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()

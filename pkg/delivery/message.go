@@ -9,6 +9,7 @@ import (
 	"github.com/fastygo/bot/pkg/botapi"
 )
 
+// Name identifies a delivery channel.
 type Name string
 
 const (

@@ -19,12 +19,15 @@ type DeliveryChannel struct {
 	Active   func(chatID int64) bool
 }
 
+// Name implements delivery.Channel.
 func (c *DeliveryChannel) Name() delivery.Name { return delivery.Telegram }
 
+// Capabilities implements delivery.Channel.
 func (c *DeliveryChannel) Capabilities() delivery.Capability {
 	return delivery.CapText | delivery.CapMarkup | delivery.CapMedia | delivery.CapHTML
 }
 
+// Available reports whether userID has a linked, active Telegram chat.
 func (c *DeliveryChannel) Available(ctx context.Context, userID string) bool {
 	chatID, ok := c.chatID(userID)
 	if !ok {
@@ -36,6 +39,7 @@ func (c *DeliveryChannel) Available(ctx context.Context, userID string) bool {
 	return c.SendTo != nil
 }
 
+// Send delivers msg to the linked Telegram chat of userID.
 func (c *DeliveryChannel) Send(ctx context.Context, userID string, msg delivery.Message) error {
 	chatID, ok := c.chatID(userID)
 	if !ok {

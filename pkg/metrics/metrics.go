@@ -97,24 +97,29 @@ func (r *Registry) get(name string, k kind, help string, pairs []string) *point 
 	return p
 }
 
+// Inc adds 1 to a counter.
 func (r *Registry) Inc(name string, pairs ...string) {
 	r.Add(name, 1, pairs...)
 }
 
+// Add adds n to a counter.
 func (r *Registry) Add(name string, n int64, pairs ...string) {
 	r.get(name, kindCounter, "", pairs).n.Add(n)
 }
 
+// Set sets a gauge.
 func (r *Registry) Set(name string, n int64, pairs ...string) {
 	r.get(name, kindGauge, "", pairs).n.Store(n)
 }
 
+// Observe records a duration sample.
 func (r *Registry) Observe(name string, d time.Duration, pairs ...string) {
 	p := r.get(name, kindHistogram, "", pairs)
 	p.n.Add(1)
 	p.sumNS.Add(int64(d))
 }
 
+// Get returns the current value of a counter or gauge.
 func (r *Registry) Get(name string, pairs ...string) int64 {
 	_, key := labelsKey(pairs)
 	r.mu.Lock()
@@ -187,6 +192,7 @@ func (r *Registry) WritePrometheus(w io.Writer) {
 	}
 }
 
+// ServeHTTP writes the Prometheus text exposition.
 func (r *Registry) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	r.WritePrometheus(w)
@@ -205,10 +211,4 @@ func (r *Registry) PublishExpvar(name string) {
 	m := expvar.NewMap(name)
 	r.expvarP = m
 	m.Init()
-}
-
-func (r *Registry) snapshotString() string {
-	var b strings.Builder
-	r.WritePrometheus(&b)
-	return b.String()
 }

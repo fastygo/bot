@@ -24,6 +24,7 @@ type Sender interface {
 // RouterSender adapts delivery.Router.
 type RouterSender struct{ *delivery.Router }
 
+// Deliver implements Sender.
 func (s RouterSender) Deliver(r *http.Request, userID string, msg delivery.Message) error {
 	return s.Router.Deliver(r.Context(), userID, msg)
 }
@@ -41,6 +42,7 @@ type MemoryIdempotency struct {
 	data map[string]idemRecord
 }
 
+// NewMemoryIdempotency returns an in-memory IdempotencyStore that keeps responses for ttl.
 func NewMemoryIdempotency(ttl time.Duration) *MemoryIdempotency {
 	if ttl <= 0 {
 		ttl = 24 * time.Hour
@@ -48,6 +50,7 @@ func NewMemoryIdempotency(ttl time.Duration) *MemoryIdempotency {
 	return &MemoryIdempotency{ttl: ttl, data: make(map[string]idemRecord)}
 }
 
+// Get returns a stored response for key.
 func (m *MemoryIdempotency) Get(key string) (status int, body []byte, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -58,12 +61,14 @@ func (m *MemoryIdempotency) Get(key string) (status int, body []byte, ok bool) {
 	return rec.status, rec.body, true
 }
 
+// Put stores the response for key.
 func (m *MemoryIdempotency) Put(key string, status int, body []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.data[key] = idemRecord{status: status, body: append([]byte(nil), body...), exp: time.Now().Add(m.ttl)}
 }
 
+// IdempotencyStore remembers responses by Idempotency-Key.
 type IdempotencyStore interface {
 	Get(key string) (status int, body []byte, ok bool)
 	Put(key string, status int, body []byte)

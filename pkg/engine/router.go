@@ -45,10 +45,12 @@ func NewRouter(registry *commands.Registry) *Router {
 	return &Router{registry: registry}
 }
 
+// Use appends middlewares.
 func (r *Router) Use(mw ...Middleware) {
 	r.mw = append(r.mw, mw...)
 }
 
+// Command routes the /name command and adds it to the registry when missing.
 func (r *Router) Command(name string, h Handler) {
 	name = strings.TrimPrefix(strings.TrimSpace(name), "/")
 	r.commands = append(r.commands, cmdRoute{name: name, h: h})
@@ -59,12 +61,15 @@ func (r *Router) Command(name string, h Handler) {
 	}
 }
 
+// Callback routes callback queries whose data starts with prefix.
 func (r *Router) Callback(prefix string, h Handler) {
 	r.callbacks = append(r.callbacks, prefixRoute{prefix: prefix, h: h})
 }
 
+// Text routes any text message not matched by a command or regex.
 func (r *Router) Text(h Handler) { r.text = h }
 
+// Regex routes text messages that match re.
 func (r *Router) Regex(re *regexp.Regexp, h Handler) {
 	if re == nil {
 		return
@@ -72,8 +77,10 @@ func (r *Router) Regex(re *regexp.Regexp, h Handler) {
 	r.regexes = append(r.regexes, regexRoute{re: re, h: h})
 }
 
+// InlineQuery routes inline queries.
 func (r *Router) InlineQuery(h Handler) { r.inlineQuery = h }
 
+// Fallback handles updates that no other route matched.
 func (r *Router) Fallback(h Handler) { r.fallback = h }
 
 // Handler returns an engine.Handler for engine.New.

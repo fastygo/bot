@@ -51,6 +51,7 @@ func SignHMAC(e *Envelope, key []byte) error {
 	return nil
 }
 
+// VerifyHMAC checks the tag written by SignHMAC.
 func VerifyHMAC(e Envelope, key []byte) error {
 	if e.Ciphertext == "" {
 		return ErrEmptyPayload

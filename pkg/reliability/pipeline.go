@@ -21,6 +21,7 @@ type Pipeline struct {
 	Queue    *SendQueue
 }
 
+// NewPipeline returns a Pipeline with in-memory dedup, inactive store, send queue and a limiter using policy (nil means no limit).
 func NewPipeline(policy Policy) *Pipeline {
 	return &Pipeline{
 		Dedup:    NewDeduper(4096),

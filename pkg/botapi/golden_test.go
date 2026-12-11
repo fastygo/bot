@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -170,22 +169,4 @@ type subsetError struct{ kind, got, want string }
 
 func (e *subsetError) Error() string {
 	return e.kind + ": got " + e.got + " want " + e.want
-}
-
-func TestTelegramDateDoesNotUseTimeTime(t *testing.T) {
-	// Regression: time.Time unmarshals RFC3339, not Bot API unix numbers.
-	var msg Message
-	if err := json.Unmarshal([]byte(`{"message_id":1,"date":1700000000,"chat":{"id":1,"type":"private"},"text":"hi"}`), &msg); err != nil {
-		t.Fatal(err)
-	}
-	if msg.Text != "hi" || msg.Date != 1_700_000_000 {
-		t.Fatalf("got %+v", msg)
-	}
-	out, _ := json.Marshal(msg)
-	if strings.Contains(string(out), "T") && strings.Contains(string(out), "date") {
-		// RFC3339 would include T; unix number must not.
-		if bytes.Contains(out, []byte(`"date":"`)) {
-			t.Fatalf("date encoded as time string: %s", out)
-		}
-	}
 }

@@ -45,6 +45,7 @@ type Emitter interface {
 // LogEmitter writes events via slog without secrets.
 type LogEmitter struct{}
 
+// Emit logs e.
 func (LogEmitter) Emit(_ context.Context, e Event) {
 	slog.Info("event", "type", e.Type, "chat_id", e.ChatID, "update_id", e.UpdateID, "channel", e.Channel)
 }
@@ -65,6 +66,7 @@ type Dispatcher struct {
 	metrics *metrics.Registry
 }
 
+// NewDispatcher returns an Emitter that posts signed events to cfg.URL. clk and m may be nil.
 func NewDispatcher(cfg WebhookConfig, clk clock.Clock, m *metrics.Registry) *Dispatcher {
 	if cfg.Client == nil {
 		cfg.Client = &http.Client{Timeout: 10 * time.Second}
@@ -78,6 +80,7 @@ func NewDispatcher(cfg WebhookConfig, clk clock.Clock, m *metrics.Registry) *Dis
 	return &Dispatcher{cfg: cfg, clk: clk, metrics: m}
 }
 
+// Emit POSTs e to the webhook with retries and backoff. Failures are logged, not returned.
 func (d *Dispatcher) Emit(ctx context.Context, e Event) {
 	if d == nil || d.cfg.URL == "" {
 		return
@@ -143,6 +146,7 @@ func (d *Dispatcher) post(ctx context.Context, body []byte) error {
 // Multi fans out to several emitters.
 type Multi []Emitter
 
+// Emit forwards e to every non-nil emitter.
 func (m Multi) Emit(ctx context.Context, e Event) {
 	for _, em := range m {
 		if em != nil {
@@ -151,6 +155,7 @@ func (m Multi) Emit(ctx context.Context, e Event) {
 	}
 }
 
+// Emit calls em.Emit when em is not nil.
 func Emit(em Emitter, ctx context.Context, e Event) {
 	if em != nil {
 		em.Emit(ctx, e)

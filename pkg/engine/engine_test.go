@@ -167,7 +167,7 @@ func TestNewContext_InlineCallbackHasNoChatID(t *testing.T) {
 
 	c.EditText("updated", nil)
 	c.AnswerCallback("ok", false)
-	got := c.Replies()
+	got := c.Methods()
 	if len(got) != 2 {
 		t.Fatalf("replies = %+v", got)
 	}
@@ -198,7 +198,7 @@ func TestNewContext_InlineQueryAndChosenResult(t *testing.T) {
 		Title:               "Cat",
 		InputMessageContent: botapi.InputTextMessageContent{MessageText: "A cat"},
 	}})
-	got := c.Replies()
+	got := c.Methods()
 	if len(got) != 1 {
 		t.Fatalf("answer inline: %+v", got)
 	}

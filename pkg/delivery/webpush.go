@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/hkdf"
@@ -16,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -46,10 +46,12 @@ type MemoryPushStore struct {
 	byID map[string]PushSubscription
 }
 
+// NewMemoryPushStore returns an in-memory PushStore.
 func NewMemoryPushStore() *MemoryPushStore {
 	return &MemoryPushStore{byID: make(map[string]PushSubscription)}
 }
 
+// Get returns the subscription stored for userID.
 func (s *MemoryPushStore) Get(userID string) (PushSubscription, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -57,12 +59,14 @@ func (s *MemoryPushStore) Get(userID string) (PushSubscription, bool) {
 	return v, ok
 }
 
+// Set stores the subscription for userID.
 func (s *MemoryPushStore) Set(userID string, sub PushSubscription) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.byID[userID] = sub
 }
 
+// Delete removes the subscription for userID.
 func (s *MemoryPushStore) Delete(userID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,8 +88,13 @@ func GenerateVAPIDKeys(subject string) (*VAPIDKeys, error) {
 	return &VAPIDKeys{Private: priv, Subject: subject}, nil
 }
 
+// PublicUncompressed returns the uncompressed P-256 public key (applicationServerKey).
 func (k *VAPIDKeys) PublicUncompressed() []byte {
-	return elliptic.Marshal(elliptic.P256(), k.Private.PublicKey.X, k.Private.PublicKey.Y)
+	pub, err := k.Private.PublicKey.ECDH()
+	if err != nil {
+		return nil
+	}
+	return pub.Bytes()
 }
 
 // WebPushChannel sends RFC 8291 notifications authenticated with VAPID (RFC 8292).
@@ -98,10 +107,13 @@ type WebPushChannel struct {
 	httpDo func(*http.Request) (*http.Response, error)
 }
 
+// Name implements Channel.
 func (c *WebPushChannel) Name() Name { return WebPush }
 
+// Capabilities implements Channel (text only).
 func (c *WebPushChannel) Capabilities() Capability { return CapText }
 
+// Available reports whether userID has a push subscription.
 func (c *WebPushChannel) Available(_ context.Context, userID string) bool {
 	if c.Store == nil || c.VAPID == nil {
 		return false
@@ -110,6 +122,7 @@ func (c *WebPushChannel) Available(_ context.Context, userID string) bool {
 	return ok
 }
 
+// Send encrypts msg (RFC 8291) and posts it to the push service with a VAPID JWT.
 func (c *WebPushChannel) Send(ctx context.Context, userID string, msg Message) error {
 	sub, ok := c.Store.Get(userID)
 	if !ok {
@@ -225,18 +238,20 @@ func encryptPush(sub PushSubscription, plaintext []byte) ([]byte, error) {
 	if len(userPublic) != 65 || userPublic[0] != 0x04 {
 		return nil, errors.New("delivery: p256dh must be uncompressed P-256")
 	}
-	curve := elliptic.P256()
-	local, err := ecdsa.GenerateKey(curve, rand.Reader)
+	curve := ecdh.P256()
+	user, err := curve.NewPublicKey(userPublic)
+	if err != nil {
+		return nil, errors.New("delivery: invalid p256dh")
+	}
+	local, err := curve.GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	localPub := elliptic.Marshal(curve, local.PublicKey.X, local.PublicKey.Y)
-	ux, uy := elliptic.Unmarshal(curve, userPublic)
-	if ux == nil {
-		return nil, errors.New("delivery: invalid p256dh")
+	localPub := local.PublicKey().Bytes()
+	shared, err := local.ECDH(user)
+	if err != nil {
+		return nil, err
 	}
-	sx, _ := curve.ScalarMult(ux, uy, local.D.Bytes())
-	shared := pad32(sx)
 
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
@@ -286,12 +301,6 @@ func infoWebPush(clientPub, serverPub []byte) string {
 	return b.String()
 }
 
-func pad32(x *big.Int) []byte {
-	b := make([]byte, 32)
-	x.FillBytes(b)
-	return b
-}
-
 func decodeKey(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -301,51 +310,4 @@ func decodeKey(s string) ([]byte, error) {
 		return base64.URLEncoding.DecodeString(s)
 	}
 	return base64.RawURLEncoding.DecodeString(s)
-}
-
-// DecryptPush is a test helper that reverses encryptPush with the receiver private key.
-func decryptPushForTest(local *ecdsa.PrivateKey, authSecret, body []byte) ([]byte, error) {
-	if len(body) < 16+4+1+65 {
-		return nil, errors.New("short")
-	}
-	salt := body[:16]
-	idlen := int(body[20])
-	serverPub := body[21 : 21+idlen]
-	ciphertext := body[21+idlen:]
-	curve := elliptic.P256()
-	sx, sy := elliptic.Unmarshal(curve, serverPub)
-	if sx == nil {
-		return nil, errors.New("server pub")
-	}
-	x, _ := curve.ScalarMult(sx, sy, local.D.Bytes())
-	shared := pad32(x)
-	localPub := elliptic.Marshal(curve, local.PublicKey.X, local.PublicKey.Y)
-	ikm, err := hkdf.Key(sha256.New, shared, authSecret, infoWebPush(localPub, serverPub), 32)
-	if err != nil {
-		return nil, err
-	}
-	cek, err := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: aes128gcm\x00", 16)
-	if err != nil {
-		return nil, err
-	}
-	nonce, err := hkdf.Key(sha256.New, ikm, salt, "Content-Encoding: nonce\x00", 12)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(cek)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
-	if err != nil {
-		return nil, err
-	}
-	if len(plain) == 0 || plain[len(plain)-1] != 0x02 {
-		return nil, errors.New("padding")
-	}
-	return plain[:len(plain)-1], nil
 }

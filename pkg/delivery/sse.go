@@ -42,6 +42,7 @@ type SSEHub struct {
 	bufSize int
 }
 
+// NewSSEHub returns an empty SSE fan-out hub.
 func NewSSEHub() *SSEHub {
 	return &SSEHub{
 		conns:   make(map[string]map[*sseConn]struct{}),
@@ -56,20 +57,25 @@ func (h *SSEHub) WithAuth(a *identity.Authenticator) *SSEHub {
 	return h
 }
 
+// Name implements Channel.
 func (h *SSEHub) Name() Name { return SSE }
 
+// Capabilities implements Channel.
 func (h *SSEHub) Capabilities() Capability { return CapText | CapMarkup | CapMedia | CapHTML }
 
+// Available reports whether userID has a live stream.
 func (h *SSEHub) Available(_ context.Context, userID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return len(h.conns[userID]) > 0
 }
 
+// Connected reports whether userID has a live stream.
 func (h *SSEHub) Connected(userID string) bool {
 	return h.Available(context.Background(), userID)
 }
 
+// Send pushes msg to every live stream of userID.
 func (h *SSEHub) Send(_ context.Context, userID string, msg Message) error {
 	payload := toBotAPIMessage(userID, msg)
 	body, err := json.Marshal(payload)

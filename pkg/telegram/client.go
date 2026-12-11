@@ -33,24 +33,30 @@ type API struct {
 	allowed     []string
 }
 
+// APIOption configures an API.
 type APIOption func(*API)
 
+// WithServerURL points the client at another Bot API server (e.g. pkg/local or a local telegram-bot-api).
 func WithServerURL(u string) APIOption {
 	return func(c *API) { c.serverURL = strings.TrimRight(u, "/") }
 }
 
+// WithHTTPClient sets the HTTP client.
 func WithHTTPClient(h *http.Client) APIOption {
 	return func(c *API) { c.http = h }
 }
 
+// WithPollTimeout sets the getUpdates long-poll timeout in seconds.
 func WithPollTimeout(seconds int) APIOption {
 	return func(c *API) { c.pollTimeout = seconds }
 }
 
+// WithAllowedUpdates sets allowed_updates for getUpdates.
 func WithAllowedUpdates(kinds ...string) APIOption {
 	return func(c *API) { c.allowed = append([]string(nil), kinds...) }
 }
 
+// NewAPI returns a Bot API HTTP client for token.
 func NewAPI(token string, opts ...APIOption) (*API, error) {
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("telegram: empty token")
@@ -77,6 +83,7 @@ func (c *API) endpoint(method string) string {
 	return c.serverURL + "/bot" + c.token + "/" + method
 }
 
+// Do calls method m, retrying 429 and transient network errors.
 func (c *API) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
 	if m == nil {
 		return nil, fmt.Errorf("telegram: nil method")
@@ -122,6 +129,7 @@ func (c *API) doOnce(ctx context.Context, m botapi.Method) (json.RawMessage, err
 	return env.Result, nil
 }
 
+// Updates long-polls getUpdates and advances the offset.
 func (c *API) Updates(ctx context.Context) ([]botapi.Update, error) {
 	raw, err := c.Do(ctx, &botapi.GetUpdates{
 		Offset:         c.offset,
@@ -157,6 +165,7 @@ var (
 // Channel is a core.Sender that delivers Methods over Bot API HTTP.
 type Channel struct{ *API }
 
+// NewChannel wraps c as a core.Sender.
 func NewChannel(c *API) *Channel { return &Channel{API: c} }
 
 // WebhookHandler parses Bot API Update JSON. When secret is non-empty, the

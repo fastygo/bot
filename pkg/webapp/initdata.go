@@ -51,6 +51,7 @@ type User struct {
 	PhotoURL              string `json:"photo_url,omitempty"`
 }
 
+// Chat is the chat object from Mini App initData.
 type Chat struct {
 	ID       int64  `json:"id"`
 	Type     string `json:"type"`

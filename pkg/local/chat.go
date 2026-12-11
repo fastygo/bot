@@ -27,6 +27,7 @@ type ChatAPI struct {
 	SecureCookie bool
 }
 
+// ServeHTTP implements the authenticated web chat API.
 func (c *ChatAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/")
 	path = strings.TrimPrefix(path, "chat/")

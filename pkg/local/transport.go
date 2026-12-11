@@ -18,6 +18,7 @@ type Source struct {
 	offset  int64
 }
 
+// Updates long-polls the hub with getUpdates and advances the offset.
 func (s *Source) Updates(ctx context.Context) ([]botapi.Update, error) {
 	if s.Hub == nil {
 		return nil, fmt.Errorf("local: nil hub")
@@ -56,6 +57,7 @@ type Sender struct {
 	Token string
 }
 
+// Do calls method m on the hub.
 func (s *Sender) Do(ctx context.Context, m botapi.Method) (json.RawMessage, error) {
 	if s.Hub == nil {
 		return nil, fmt.Errorf("local: nil hub")

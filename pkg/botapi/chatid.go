@@ -39,6 +39,7 @@ func (c ChatID) IsZero() bool { return c.id == 0 && c.username == "" }
 // IsUsername reports whether this chat_id is an @username.
 func (c ChatID) IsUsername() bool { return c.username != "" }
 
+// String returns the numeric id or the @username.
 func (c ChatID) String() string {
 	if c.username != "" {
 		return c.username
@@ -46,6 +47,7 @@ func (c ChatID) String() string {
 	return strconv.FormatInt(c.id, 10)
 }
 
+// MarshalJSON encodes a number or a string, as the Bot API accepts both.
 func (c ChatID) MarshalJSON() ([]byte, error) {
 	if c.username != "" {
 		return json.Marshal(c.username)
@@ -53,6 +55,7 @@ func (c ChatID) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c.id)
 }
 
+// UnmarshalJSON accepts a JSON number or string.
 func (c *ChatID) UnmarshalJSON(data []byte) error {
 	if c == nil {
 		return fmt.Errorf("botapi: ChatID UnmarshalJSON on nil pointer")

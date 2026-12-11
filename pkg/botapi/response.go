@@ -62,6 +62,7 @@ type APIError struct {
 	Parameters  *ResponseParameters
 }
 
+// Error implements error.
 func (e *APIError) Error() string {
 	if e == nil {
 		return "botapi: nil error"
@@ -72,6 +73,7 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("botapi: %d %s", e.Code, e.Description)
 }
 
+// RetryAfter returns parameters.retry_after as a duration (429 responses).
 func (e *APIError) RetryAfter() time.Duration {
 	if e == nil || e.Parameters == nil || e.Parameters.RetryAfter <= 0 {
 		return 0
@@ -79,6 +81,7 @@ func (e *APIError) RetryAfter() time.Duration {
 	return time.Duration(e.Parameters.RetryAfter) * time.Second
 }
 
+// MigrateToChatID returns parameters.migrate_to_chat_id, or 0.
 func (e *APIError) MigrateToChatID() int64 {
 	if e == nil || e.Parameters == nil {
 		return 0

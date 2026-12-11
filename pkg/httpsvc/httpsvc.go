@@ -19,6 +19,7 @@ type Options struct {
 	Expvar  bool
 }
 
+// New returns a mux with the enabled health, metrics, send and SSE endpoints.
 func New(opts Options) http.Handler {
 	mux := http.NewServeMux()
 	h := opts.Health

@@ -10,6 +10,7 @@ import (
 	"github.com/fastygo/bot/pkg/privacy"
 )
 
+// Pack describes a bot template: prompts, skills, privacy and target adapters.
 type Pack struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
@@ -21,6 +22,7 @@ type Pack struct {
 	Meta        map[string]any `json:"meta,omitempty"`
 }
 
+// Load reads a pack manifest (bot.json) and applies defaults.
 func Load(path string) (Pack, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -42,6 +44,7 @@ func Load(path string) (Pack, error) {
 	return p, nil
 }
 
+// LoadDir loads dir/bot.json.
 func LoadDir(dir string) (Pack, error) {
 	return Load(filepath.Join(dir, "bot.json"))
 }

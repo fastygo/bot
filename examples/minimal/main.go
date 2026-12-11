@@ -1,7 +1,12 @@
+// Command minimal runs one update through an engine.Bot in-process, with no
+// network and no Telegram, and prints the Bot API methods the bot returns.
+//
+//	go run ./examples/minimal
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/fastygo/bot/pkg/adapter"
@@ -33,6 +38,10 @@ func main() {
 		panic(err)
 	}
 	for _, m := range out {
-		fmt.Printf("%s %+v\n", m.MethodName(), m)
+		body, err := json.Marshal(m)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Printf("%s %s\n", m.MethodName(), body)
 	}
 }

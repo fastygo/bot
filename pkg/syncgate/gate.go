@@ -34,10 +34,12 @@ type Gate struct {
 	state State
 }
 
+// New returns a gate for the local state.
 func New(local State) *Gate {
 	return &Gate{state: local}
 }
 
+// State returns a snapshot of the gate state.
 func (g *Gate) State() State {
 	if g == nil {
 		return State{}

@@ -57,10 +57,12 @@ CREATE INDEX IF NOT EXISTS idx_bot_records_updated
 	return err
 }
 
+// Capabilities implements Store.
 func (s *Postgres) Capabilities() []Capability {
 	return []Capability{CapQuery, CapDurable, CapTransactions}
 }
 
+// Close implements Store.
 func (s *Postgres) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -68,6 +70,7 @@ func (s *Postgres) Close() error {
 	return s.db.Close()
 }
 
+// Get implements Store.
 func (s *Postgres) Get(ctx context.Context, tenant, collection, id string) (Record, error) {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return Record{}, err
@@ -92,6 +95,7 @@ WHERE tenant = $1 AND collection = $2 AND id = $3`, tenant, collection, id,
 	}, nil
 }
 
+// Upsert implements Store.
 func (s *Postgres) Upsert(ctx context.Context, tenant, collection string, rec Record) (Record, error) {
 	if tenant == "" || collection == "" {
 		return Record{}, ErrInvalidInput
@@ -130,6 +134,7 @@ ON CONFLICT (tenant, collection, id) DO UPDATE SET
 	}, nil
 }
 
+// Delete implements Store.
 func (s *Postgres) Delete(ctx context.Context, tenant, collection, id string) error {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return err
@@ -150,6 +155,7 @@ DELETE FROM bot_records WHERE tenant = $1 AND collection = $2 AND id = $3`,
 	return nil
 }
 
+// List implements Store.
 func (s *Postgres) List(ctx context.Context, tenant, collection string, q Query) (Page, error) {
 	if tenant == "" || collection == "" {
 		return Page{}, ErrInvalidInput

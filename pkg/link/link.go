@@ -57,6 +57,7 @@ type MemoryStore struct {
 	used       map[string]time.Time
 }
 
+// NewMemoryStore returns an in-memory Store.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		byKey:      make(map[string]string),
@@ -75,6 +76,7 @@ func bindKey(provider, externalID string) string {
 	return identity.CanonicalProvider(provider) + "\x00" + externalID
 }
 
+// Link binds (provider, externalID) to internalID.
 func (s *MemoryStore) Link(internalID string, provider, externalID string) error {
 	if internalID == "" || provider == "" || externalID == "" {
 		return ErrEmpty
@@ -107,6 +109,7 @@ func (s *MemoryStore) Link(internalID string, provider, externalID string) error
 	return nil
 }
 
+// Unlink removes every binding of internalID.
 func (s *MemoryStore) Unlink(internalID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -119,6 +122,7 @@ func (s *MemoryStore) Unlink(internalID string) error {
 	return nil
 }
 
+// Resolve returns the internal id bound to (provider, externalID).
 func (s *MemoryStore) Resolve(provider, externalID string) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,6 +130,7 @@ func (s *MemoryStore) Resolve(provider, externalID string) (string, bool, error)
 	return id, ok, nil
 }
 
+// ByInternal returns the Telegram user id bound to internalID.
 func (s *MemoryStore) ByInternal(internalID string) (int64, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -140,6 +145,7 @@ func (s *MemoryStore) ByInternal(internalID string) (int64, bool, error) {
 	return n, true, nil
 }
 
+// ByTelegram returns the internal id bound to a Telegram user id.
 func (s *MemoryStore) ByTelegram(telegramUserID int64) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,6 +158,7 @@ func (s *MemoryStore) LinkTelegram(internalID string, telegramUserID int64) erro
 	return s.Link(internalID, identity.ProviderTelegram, strconv.FormatInt(telegramUserID, 10))
 }
 
+// UseNonce records nonce until exp and reports whether it was unused.
 func (s *MemoryStore) UseNonce(nonce string, exp, now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -174,6 +181,7 @@ type Tokens struct {
 	ttl    time.Duration
 }
 
+// NewTokens returns a one-time link token issuer signed with secret.
 func NewTokens(secret []byte, store Store, ttl time.Duration) *Tokens {
 	if ttl <= 0 {
 		ttl = 15 * time.Minute

@@ -41,6 +41,7 @@ type Runtime struct {
 	cfg Config
 }
 
+// New returns a Runtime for cfg.
 func New(cfg Config) *Runtime {
 	if cfg.Pipeline == nil {
 		cfg.Pipeline = reliability.NewPipeline(nil)
@@ -51,6 +52,7 @@ func New(cfg Config) *Runtime {
 	return &Runtime{cfg: cfg}
 }
 
+// Handle runs one update through dedup, the optional gate, the bot and the sender.
 func (rt *Runtime) Handle(ctx context.Context, u botapi.Update) error {
 	if rt.cfg.Pipeline != nil && !rt.cfg.Pipeline.Accept(u) {
 		if rt.cfg.OnDedup != nil {
@@ -63,9 +65,6 @@ func (rt *Runtime) Handle(ctx context.Context, u botapi.Update) error {
 	}
 	methods, err := rt.cfg.Adapter.HandleUpdate(ctx, rt.cfg.Bot, rt.cfg.Gate, u)
 	if err != nil {
-		if errors.Is(err, syncgate.ErrSessionDenied) {
-			return err
-		}
 		return err
 	}
 	for _, m := range methods {

@@ -69,6 +69,7 @@ type Handler struct {
 	client *Client
 }
 
+// Shutdown drains the client's workers and send queue until ctx is done.
 func (h *Handler) Shutdown(ctx context.Context) error {
 	if h == nil || h.client == nil {
 		return nil

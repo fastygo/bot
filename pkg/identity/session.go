@@ -43,6 +43,7 @@ type Authenticator struct {
 	now    func() time.Time
 }
 
+// NewAuthenticator returns an HMAC session authenticator. secret must not be empty; ttl <= 0 uses DefaultTTL.
 func NewAuthenticator(secret []byte, ttl time.Duration) (*Authenticator, error) {
 	if len(secret) == 0 {
 		return nil, ErrEmptySecret

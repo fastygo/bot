@@ -12,6 +12,7 @@ import (
 	"github.com/fastygo/bot/pkg/envelope"
 )
 
+// ErrUnauthorized is returned for a missing or wrong bearer token.
 var ErrUnauthorized = errors.New("runner: unauthorized")
 
 // Store is a blind blob store (Git-backed in production).
@@ -28,10 +29,12 @@ type MemoryStore struct {
 	head string
 }
 
+// NewMemoryStore returns an empty MemoryStore.
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{byID: make(map[string]envelope.Envelope)}
 }
 
+// Put stores env and makes it the head.
 func (s *MemoryStore) Put(env envelope.Envelope) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -40,6 +43,7 @@ func (s *MemoryStore) Put(env envelope.Envelope) error {
 	return nil
 }
 
+// Head returns the latest envelope.
 func (s *MemoryStore) Head() (envelope.Envelope, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -50,6 +54,7 @@ func (s *MemoryStore) Head() (envelope.Envelope, bool, error) {
 	return e, ok, nil
 }
 
+// Get returns the envelope with id.
 func (s *MemoryStore) Get(id string) (envelope.Envelope, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -64,6 +69,7 @@ type Server struct {
 	mux   *http.ServeMux
 }
 
+// NewServer returns a blind runner API authorized by token.
 func NewServer(token string, store Store) *Server {
 	s := &Server{Token: token, Store: store, mux: http.NewServeMux()}
 	s.mux.HandleFunc("POST /v1/push", s.handlePush)
@@ -72,6 +78,7 @@ func NewServer(token string, store Store) *Server {
 	return s
 }
 
+// Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler { return s.mux }
 
 func (s *Server) authorize(r *http.Request) error {

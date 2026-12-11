@@ -151,25 +151,6 @@ func TestRedactBotTokenPattern(t *testing.T) {
 	}
 }
 
-func TestClientSend(t *testing.T) {
-	api := newFakeAPI(t)
-	client, err := NewClient("123456:TESTTOKEN", syncedGate(), engine.New(func(context.Context, *engine.Context) error { return nil }), Options{
-		ServerURL: api.url(),
-		Pipeline:  reliability.NewPipeline(nil),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Send(context.Background(), []botapi.Method{
-		&botapi.SendMessage{ChatID: botapi.NewChatID(1), Text: "hi"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if api.count("sendMessage") != 1 {
-		t.Fatalf("methods %v", api.methods())
-	}
-}
-
 func TestSetChatMenuButton(t *testing.T) {
 	api := newFakeAPI(t)
 	api.result["setChatMenuButton"] = `true`

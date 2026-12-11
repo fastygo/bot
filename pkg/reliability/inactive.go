@@ -16,10 +16,12 @@ type InactiveStore struct {
 	when map[int64]time.Time
 }
 
+// NewInactiveStore returns an in-memory InactiveStore.
 func NewInactiveStore() *InactiveStore {
 	return &InactiveStore{when: make(map[int64]time.Time)}
 }
 
+// Mark records chatID as inactive (blocked or kicked).
 func (s *InactiveStore) Mark(chatID int64) {
 	if s == nil || chatID == 0 {
 		return
@@ -29,6 +31,7 @@ func (s *InactiveStore) Mark(chatID int64) {
 	s.when[chatID] = time.Now()
 }
 
+// Clear marks chatID as active again.
 func (s *InactiveStore) Clear(chatID int64) {
 	if s == nil {
 		return
@@ -38,6 +41,7 @@ func (s *InactiveStore) Clear(chatID int64) {
 	delete(s.when, chatID)
 }
 
+// IsInactive reports whether chatID is marked inactive.
 func (s *InactiveStore) IsInactive(chatID int64) bool {
 	if s == nil {
 		return false
@@ -48,6 +52,7 @@ func (s *InactiveStore) IsInactive(chatID int64) bool {
 	return ok
 }
 
+// When returns the time chatID was marked inactive.
 func (s *InactiveStore) When(chatID int64) (time.Time, bool) {
 	if s == nil {
 		return time.Time{}, false

@@ -131,7 +131,7 @@ func runLocal(ctx context.Context, bot *engine.Bot) {
 		OnError:  func(err error) { log.Printf("send: %v", err) },
 	})
 	go func() {
-		if err := rt.Run(ctx); err != nil && ctx.Err() == nil {
+		if err := rt.Run(ctx); ctx.Err() == nil {
 			log.Printf("runtime: %v", err)
 		}
 	}()

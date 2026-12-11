@@ -27,6 +27,7 @@ type Context struct {
 	out []botapi.Method
 }
 
+// NewContext returns a handler context for u.
 func NewContext(u botapi.Update) *Context {
 	c := &Context{Update: u}
 	if u.Message != nil {
@@ -162,6 +163,7 @@ func (c *Context) EditMessage(text string, markup botapi.ReplyMarkup) {
 	})
 }
 
+// UpdatedEdited reports whether the update is an edited_message.
 func (c *Context) UpdatedEdited() bool { return c.Update.EditedMessage != nil }
 
 // SendChatAction queues sendChatAction.
@@ -208,19 +210,18 @@ func (c *Context) Methods() []botapi.Method {
 	return out
 }
 
-// Replies is a compatibility alias for Methods.
-func (c *Context) Replies() []botapi.Method { return c.Methods() }
-
 // Bot is a small middleware stack over handlers.
 type Bot struct {
 	middlewares []Middleware
 	handler     Handler
 }
 
+// New returns a Bot that runs handler behind the middlewares mw.
 func New(handler Handler, mw ...Middleware) *Bot {
 	return &Bot{handler: handler, middlewares: mw}
 }
 
+// Handle runs u through the middleware stack and returns the queued methods.
 func (b *Bot) Handle(ctx context.Context, u botapi.Update) ([]botapi.Method, error) {
 	c := NewContext(u)
 	h := b.handler

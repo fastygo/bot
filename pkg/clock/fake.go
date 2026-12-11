@@ -26,12 +26,14 @@ func NewFake(t time.Time) *Fake {
 	return &Fake{now: t}
 }
 
+// Now returns the fake time.
 func (f *Fake) Now() time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.now
 }
 
+// Sleep blocks until Advance or Set moves the clock past d, or ctx is done.
 func (f *Fake) Sleep(ctx context.Context, d time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err

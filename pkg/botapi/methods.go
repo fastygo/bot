@@ -20,6 +20,7 @@ type GetUpdates struct {
 	AllowedUpdates []string `json:"allowed_updates,omitempty"`
 }
 
+// MethodName implements Method.
 func (*GetUpdates) MethodName() string { return "getUpdates" }
 
 // SetWebhook https://core.telegram.org/bots/api#setwebhook
@@ -32,6 +33,7 @@ type SetWebhook struct {
 	SecretToken        string   `json:"secret_token,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SetWebhook) MethodName() string { return "setWebhook" }
 
 // DeleteWebhook https://core.telegram.org/bots/api#deletewebhook
@@ -39,16 +41,19 @@ type DeleteWebhook struct {
 	DropPendingUpdates bool `json:"drop_pending_updates,omitempty"`
 }
 
+// MethodName implements Method.
 func (*DeleteWebhook) MethodName() string { return "deleteWebhook" }
 
 // GetWebhookInfo https://core.telegram.org/bots/api#getwebhookinfo
 type GetWebhookInfo struct{}
 
+// MethodName implements Method.
 func (*GetWebhookInfo) MethodName() string { return "getWebhookInfo" }
 
 // GetMe https://core.telegram.org/bots/api#getme
 type GetMe struct{}
 
+// MethodName implements Method.
 func (*GetMe) MethodName() string { return "getMe" }
 
 // SendMessage https://core.telegram.org/bots/api#sendmessage
@@ -67,8 +72,10 @@ type SendMessage struct {
 	ReplyMarkup          ReplyMarkup         `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendMessage) MethodName() string { return "sendMessage" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendMessage) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		BusinessConnectionID string              `json:"business_connection_id"`
@@ -116,8 +123,10 @@ type EditMessageText struct {
 	ReplyMarkup          ReplyMarkup         `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*EditMessageText) MethodName() string { return "editMessageText" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *EditMessageText) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		BusinessConnectionID string              `json:"business_connection_id"`
@@ -155,8 +164,10 @@ type EditMessageReplyMarkup struct {
 	ReplyMarkup          ReplyMarkup `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*EditMessageReplyMarkup) MethodName() string { return "editMessageReplyMarkup" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *EditMessageReplyMarkup) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		BusinessConnectionID string          `json:"business_connection_id"`
@@ -186,6 +197,7 @@ type AnswerCallbackQuery struct {
 	CacheTime       int    `json:"cache_time,omitempty"`
 }
 
+// MethodName implements Method.
 func (*AnswerCallbackQuery) MethodName() string { return "answerCallbackQuery" }
 
 // AnswerInlineQuery https://core.telegram.org/bots/api#answerinlinequery
@@ -203,6 +215,7 @@ func MarshalInlineResults(results ...InlineQueryResult) (json.RawMessage, error)
 	return json.Marshal(results)
 }
 
+// MethodName implements Method.
 func (*AnswerInlineQuery) MethodName() string { return "answerInlineQuery" }
 
 // InlineQueryResult is a Bot API InlineQueryResult* object.
@@ -252,8 +265,10 @@ type SendPhoto struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendPhoto) MethodName() string { return "sendPhoto" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendPhoto) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -295,8 +310,10 @@ type SendDocument struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendDocument) MethodName() string { return "sendDocument" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendDocument) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -341,8 +358,10 @@ type SendVideo struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendVideo) MethodName() string { return "sendVideo" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendVideo) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -393,8 +412,10 @@ type SendAudio struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendAudio) MethodName() string { return "sendAudio" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendAudio) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -443,8 +464,10 @@ type SendVoice struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendVoice) MethodName() string { return "sendVoice" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendVoice) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -491,8 +514,10 @@ type SendAnimation struct {
 	ReplyMarkup         ReplyMarkup      `json:"reply_markup,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendAnimation) MethodName() string { return "sendAnimation" }
 
+// UnmarshalJSON implements json.Unmarshaler.
 func (s *SendAnimation) UnmarshalJSON(data []byte) error {
 	aux := struct {
 		ChatID              ChatID           `json:"chat_id"`
@@ -532,6 +557,7 @@ type GetFile struct {
 	FileID string `json:"file_id"`
 }
 
+// MethodName implements Method.
 func (*GetFile) MethodName() string { return "getFile" }
 
 // SendChatAction https://core.telegram.org/bots/api#sendchataction
@@ -541,6 +567,7 @@ type SendChatAction struct {
 	MessageThreadID int64  `json:"message_thread_id,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SendChatAction) MethodName() string { return "sendChatAction" }
 
 // DeleteMessage https://core.telegram.org/bots/api#deletemessage
@@ -549,6 +576,7 @@ type DeleteMessage struct {
 	MessageID int64  `json:"message_id"`
 }
 
+// MethodName implements Method.
 func (*DeleteMessage) MethodName() string { return "deleteMessage" }
 
 // SetMyCommands https://core.telegram.org/bots/api#setmycommands
@@ -557,6 +585,7 @@ type SetMyCommands struct {
 	LanguageCode string       `json:"language_code,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SetMyCommands) MethodName() string { return "setMyCommands" }
 
 // SetChatMenuButton https://core.telegram.org/bots/api#setchatmenubutton
@@ -565,8 +594,10 @@ type SetChatMenuButton struct {
 	MenuButton *MenuButton `json:"menu_button,omitempty"`
 }
 
+// MethodName implements Method.
 func (*SetChatMenuButton) MethodName() string { return "setChatMenuButton" }
 
+// MarshalJSON implements json.Marshaler.
 func (s SetChatMenuButton) MarshalJSON() ([]byte, error) {
 	aux := struct {
 		ChatID     json.RawMessage `json:"chat_id,omitempty"`

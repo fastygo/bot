@@ -100,17 +100,6 @@ func DefaultCatalog() *Registry {
 	return registry
 }
 
-// DefaultRegistry creates a registry populated with the default catalog.
-func DefaultRegistry() *Registry {
-	return DefaultCatalog()
-}
-
-// Lookup is retained as a compatibility alias for Get.
-func (r *Registry) Lookup(name string) (Command, bool) { return r.Get(name) }
-
-// Commands is retained as a compatibility alias for List.
-func (r *Registry) Commands() []Command { return r.List() }
-
 func canonicalName(name string) string {
 	return strings.TrimPrefix(strings.TrimSpace(name), "/")
 }

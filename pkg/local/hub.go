@@ -94,22 +94,27 @@ type sseEvent struct {
 // Option configures NewHub.
 type Option func(*Hub)
 
+// WithAuthenticator sets the session authenticator for the web chat.
 func WithAuthenticator(a *identity.Authenticator) Option {
 	return func(h *Hub) { h.auth = a }
 }
 
+// WithLinkStore sets the identity link store.
 func WithLinkStore(s *link.MemoryStore) Option {
 	return func(h *Hub) { h.links = s }
 }
 
+// WithAllocator sets the local chat id allocator.
 func WithAllocator(a *identity.Allocator) Option {
 	return func(h *Hub) { h.alloc = a }
 }
 
+// WithBot registers a bot when the hub is created.
 func WithBot(info BotInfo) Option {
 	return func(h *Hub) { _ = h.AddBot(info) }
 }
 
+// NewHub returns an in-process Bot API hub.
 func NewHub(opts ...Option) *Hub {
 	h := &Hub{
 		bots:      make(map[string]*botInst),
@@ -134,10 +139,14 @@ func NewHub(opts ...Option) *Hub {
 	return h
 }
 
+// Auth returns the session authenticator.
 func (h *Hub) Auth() *identity.Authenticator  { return h.auth }
+// Links returns the identity link store.
 func (h *Hub) Links() *link.MemoryStore       { return h.links }
+// Allocator returns the local chat id allocator.
 func (h *Hub) Allocator() *identity.Allocator { return h.alloc }
 
+// SetAuthenticator replaces the session authenticator.
 func (h *Hub) SetAuthenticator(a *identity.Authenticator) { h.auth = a }
 
 func parseBotID(token string) int64 {
@@ -158,6 +167,7 @@ func ValidToken(token string) bool {
 	return true
 }
 
+// AddBot registers a bot. The token must have the <digits>:<secret> shape.
 func (h *Hub) AddBot(info BotInfo) error {
 	if !ValidToken(info.Token) {
 		return fmt.Errorf("local: token must be <digits>:<secret>")
@@ -203,6 +213,7 @@ func (h *Hub) botLocked(token string) (*botInst, error) {
 	return b, nil
 }
 
+// SetHandler pushes new updates for token straight to handler instead of queueing them for getUpdates.
 func (h *Hub) SetHandler(token string, handler core.UpdateHandler) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -905,6 +916,7 @@ func (h *Hub) UserCallback(token string, ident identity.Identity, messageID int6
 	return u, nil
 }
 
+// UserInlineQuery simulates an inline query from ident.
 func (h *Hub) UserInlineQuery(token string, ident identity.Identity, query string) (botapi.Update, error) {
 	h.mu.Lock()
 	b, err := h.botLocked(token)

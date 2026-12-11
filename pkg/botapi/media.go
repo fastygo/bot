@@ -48,6 +48,7 @@ type OutgoingDocument struct {
 	Caption  string `json:"caption,omitempty"`
 }
 
+// FileRef returns the file_id or URL to send, if any.
 func (d *OutgoingDocument) FileRef() string {
 	if d == nil {
 		return ""
@@ -58,6 +59,7 @@ func (d *OutgoingDocument) FileRef() string {
 	return d.URL
 }
 
+// InputFile converts the document reference into a Bot API InputFile.
 func (d *OutgoingDocument) InputFile() InputFile {
 	if d == nil {
 		return InputFile{}
@@ -84,6 +86,7 @@ type OutgoingVideo struct {
 	Caption  string `json:"caption,omitempty"`
 }
 
+// FileRef returns the file_id or URL to send, if any.
 func (v *OutgoingVideo) FileRef() string {
 	if v == nil {
 		return ""
@@ -94,6 +97,7 @@ func (v *OutgoingVideo) FileRef() string {
 	return v.URL
 }
 
+// InputFile converts the video reference into a Bot API InputFile.
 func (v *OutgoingVideo) InputFile() InputFile {
 	if v == nil {
 		return InputFile{}

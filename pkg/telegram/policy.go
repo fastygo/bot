@@ -39,6 +39,7 @@ func NewPolicyWithClock(clk clock.Clock) reliability.Policy {
 	}
 }
 
+// Wait implements reliability.Policy.
 func (p *Policy) Wait(ctx context.Context, key string) error {
 	if p == nil {
 		return nil

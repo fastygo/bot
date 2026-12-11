@@ -11,6 +11,7 @@ type Deduper struct {
 	cap   int
 }
 
+// NewDeduper remembers up to capacity recent update ids (default 4096).
 func NewDeduper(capacity int) *Deduper {
 	if capacity <= 0 {
 		capacity = 4096

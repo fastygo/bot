@@ -6,6 +6,7 @@ import (
 	"fmt"
 )
 
+// ErrNoChannel is returned when no channel can reach the user.
 var ErrNoChannel = errors.New("delivery: no available channel")
 
 // Presence chooses a fallback order per user.
@@ -21,6 +22,7 @@ type Router struct {
 	Presence Presence
 }
 
+// NewRouter returns a Router that tries channels in the given order.
 func NewRouter(ch ...Channel) *Router {
 	r := &Router{Channels: make(map[Name]Channel, len(ch))}
 	for _, c := range ch {
@@ -30,6 +32,7 @@ func NewRouter(ch ...Channel) *Router {
 	return r
 }
 
+// Deliver sends msg to userID through the first available channel, degrading content to the channel capabilities.
 func (r *Router) Deliver(ctx context.Context, userID string, msg Message) error {
 	order := r.orderFor(userID)
 	var last error
@@ -78,8 +81,10 @@ type StaticPresence struct {
 	SSE map[string]bool
 }
 
+// Connected reports whether userID is listed for channel name.
 func (s StaticPresence) Connected(name Name, userID string) bool {
 	return name == SSE && s.SSE[userID]
 }
 
+// Prefer returns no preference, keeping the router order.
 func (s StaticPresence) Prefer(string) []Name { return nil }

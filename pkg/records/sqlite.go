@@ -50,10 +50,12 @@ CREATE INDEX IF NOT EXISTS idx_records_updated
 	return err
 }
 
+// Capabilities implements Store.
 func (s *SQLite) Capabilities() []Capability {
 	return []Capability{CapQuery, CapDurable, CapTransactions}
 }
 
+// Close implements Store.
 func (s *SQLite) Close() error {
 	if s == nil || s.db == nil {
 		return nil
@@ -61,6 +63,7 @@ func (s *SQLite) Close() error {
 	return s.db.Close()
 }
 
+// Get implements Store.
 func (s *SQLite) Get(ctx context.Context, tenant, collection, id string) (Record, error) {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return Record{}, err
@@ -85,6 +88,7 @@ WHERE tenant = ? AND collection = ? AND id = ?`, tenant, collection, id,
 	}, nil
 }
 
+// Upsert implements Store.
 func (s *SQLite) Upsert(ctx context.Context, tenant, collection string, rec Record) (Record, error) {
 	if tenant == "" || collection == "" {
 		return Record{}, ErrInvalidInput
@@ -123,6 +127,7 @@ ON CONFLICT(tenant, collection, id) DO UPDATE SET
 	}, nil
 }
 
+// Delete implements Store.
 func (s *SQLite) Delete(ctx context.Context, tenant, collection, id string) error {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return err
@@ -143,6 +148,7 @@ DELETE FROM records WHERE tenant = ? AND collection = ? AND id = ?`,
 	return nil
 }
 
+// List implements Store.
 func (s *SQLite) List(ctx context.Context, tenant, collection string, q Query) (Page, error) {
 	if tenant == "" || collection == "" {
 		return Page{}, ErrInvalidInput

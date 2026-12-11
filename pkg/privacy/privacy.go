@@ -1,6 +1,7 @@
 // Package privacy defines admin visibility modes for bot data vs logic.
 package privacy
 
+// Mode is an admin visibility mode for a template or tenant.
 type Mode string
 
 const (
@@ -12,6 +13,7 @@ const (
 	AdminGrant Mode = "admin_grant"
 )
 
+// Valid reports whether m is a known mode.
 func (m Mode) Valid() bool {
 	switch m {
 	case AdminOpen, AdminBlind, AdminGrant:
@@ -30,6 +32,7 @@ type Policy struct {
 	AdminMayReadData bool `json:"admin_may_read_data"`
 }
 
+// ForMode returns the default Policy for mode.
 func ForMode(mode Mode) Policy {
 	p := Policy{Mode: mode, AdminMayReadLogic: true}
 	switch mode {

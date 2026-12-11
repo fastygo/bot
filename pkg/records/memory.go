@@ -18,12 +18,15 @@ func NewMemory() *Memory {
 	return &Memory{data: make(map[string]map[string]map[string]Record)}
 }
 
+// Capabilities implements Store.
 func (m *Memory) Capabilities() []Capability {
 	return []Capability{CapQuery}
 }
 
+// Close implements Store.
 func (m *Memory) Close() error { return nil }
 
+// Get implements Store.
 func (m *Memory) Get(_ context.Context, tenant, collection, id string) (Record, error) {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return Record{}, err
@@ -37,6 +40,7 @@ func (m *Memory) Get(_ context.Context, tenant, collection, id string) (Record, 
 	return cloneRecord(rec), nil
 }
 
+// Upsert implements Store.
 func (m *Memory) Upsert(_ context.Context, tenant, collection string, rec Record) (Record, error) {
 	if tenant == "" || collection == "" {
 		return Record{}, ErrInvalidInput
@@ -72,6 +76,7 @@ func (m *Memory) Upsert(_ context.Context, tenant, collection string, rec Record
 	return cloneRecord(out), nil
 }
 
+// Delete implements Store.
 func (m *Memory) Delete(_ context.Context, tenant, collection, id string) error {
 	if err := validateKeys(tenant, collection, id); err != nil {
 		return err
@@ -89,6 +94,7 @@ func (m *Memory) Delete(_ context.Context, tenant, collection, id string) error 
 	return nil
 }
 
+// List implements Store.
 func (m *Memory) List(_ context.Context, tenant, collection string, q Query) (Page, error) {
 	if tenant == "" || collection == "" {
 		return Page{}, ErrInvalidInput

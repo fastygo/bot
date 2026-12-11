@@ -19,6 +19,7 @@ type Limiter struct {
 	Policy Policy
 }
 
+// Wait blocks until the policy allows a send to key. A nil Limiter never waits.
 func (l *Limiter) Wait(ctx context.Context, key string) error {
 	if l == nil || l.Policy == nil {
 		return nil
@@ -40,6 +41,7 @@ type bucket struct {
 	last   time.Time
 }
 
+// NewTokenBucket returns a per-key token bucket with rate tokens/s and burst capacity.
 func NewTokenBucket(rate, burst float64) *TokenBucket {
 	if rate <= 0 {
 		rate = 1
@@ -50,6 +52,7 @@ func NewTokenBucket(rate, burst float64) *TokenBucket {
 	return &TokenBucket{Rate: rate, Burst: burst, keys: make(map[string]*bucket)}
 }
 
+// WithClock sets the clock and returns p.
 func (p *TokenBucket) WithClock(clk clock.Clock) *TokenBucket {
 	if p != nil {
 		p.Clock = clk
@@ -81,6 +84,7 @@ func (p *TokenBucket) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// Wait implements Policy.
 func (p *TokenBucket) Wait(ctx context.Context, key string) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -128,6 +132,7 @@ type SlidingWindow struct {
 	keys   map[string][]time.Time
 }
 
+// NewSlidingWindow allows n sends per key within window.
 func NewSlidingWindow(n int, window time.Duration) *SlidingWindow {
 	if n <= 0 {
 		n = 1
@@ -138,6 +143,7 @@ func NewSlidingWindow(n int, window time.Duration) *SlidingWindow {
 	return &SlidingWindow{N: n, Window: window, keys: make(map[string][]time.Time)}
 }
 
+// WithClock sets the clock and returns w.
 func (w *SlidingWindow) WithClock(clk clock.Clock) *SlidingWindow {
 	if w != nil {
 		w.Clock = clk
@@ -169,6 +175,7 @@ func (w *SlidingWindow) sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// Wait implements Policy.
 func (w *SlidingWindow) Wait(ctx context.Context, key string) error {
 	for {
 		if err := ctx.Err(); err != nil {
@@ -211,6 +218,7 @@ type MultiPolicy struct {
 	Inner []Policy
 }
 
+// Wait implements Policy.
 func (p MultiPolicy) Wait(ctx context.Context, key string) error {
 	for _, inner := range p.Inner {
 		if inner == nil {
@@ -230,6 +238,7 @@ type GlobalThenKey struct {
 	PerKey Policy
 }
 
+// Wait implements Policy.
 func (p GlobalThenKey) Wait(ctx context.Context, key string) error {
 	if p.Global != nil {
 		if err := p.Global.Wait(ctx, "_"); err != nil {

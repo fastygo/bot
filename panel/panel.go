@@ -7,6 +7,7 @@ import (
 	"github.com/fastygo/panel"
 )
 
+// Capability is a permission checked by admin panel pages.
 type Capability string
 
 const (
@@ -16,10 +17,12 @@ const (
 	CapMonitorLLM  Capability = "bot.monitor.llm"
 )
 
+// Principal is the operator identity with the capabilities it holds.
 type Principal struct {
 	Caps map[Capability]struct{}
 }
 
+// Has reports whether p holds capability cap.
 func (p Principal) Has(cap Capability) bool {
 	_, ok := p.Caps[cap]
 	return ok

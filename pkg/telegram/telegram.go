@@ -251,7 +251,7 @@ func (c *Client) StartPolling(ctx context.Context) {
 		c.handleUpdate(ctx, u)
 		return nil
 	})
-	if err != nil && ctx.Err() == nil {
+	if ctx.Err() == nil {
 		slog.Error("telegram polling", "error", Redact(err.Error(), c.token))
 	}
 	timeout := c.opts.ShutdownTimeout
