@@ -66,6 +66,7 @@ func New() *App {
 	a := &App{Messenger: msvc, Identity: ident, Supervisor: sup}
 	hosts := LoopbackHosts
 	browserLogin := true
+	var proxies []string
 	deps := httpapi.Deps{Identity: ident, Messenger: msvc, Supervisor: sup}
 	a.Options = laravel.Options{
 		Configure: func(cfg *config.Config, env *config.Env) {
@@ -75,6 +76,11 @@ func New() *App {
 			sup.APIURL = "http://127.0.0.1:" + strconv.Itoa(cfg.Server.Port)
 			hosts = AllowedHosts(env.String("BOT_ALLOWED_HOSTS", ""))
 			browserLogin = env.Bool("BOT_BROWSER_LOGIN", true)
+			for p := range strings.SplitSeq(env.String("BOT_TRUSTED_PROXIES", ""), ",") {
+				if p = strings.TrimSpace(p); p != "" && p != "*" {
+					proxies = append(proxies, p)
+				}
+			}
 			if cfg.Database.URL == "" {
 				_ = os.MkdirAll(dataDir, 0o700)
 				cfg.Database.URL = "sqlite://" + filepath.ToSlash(filepath.Join(dataDir, "bot.sqlite"))
@@ -82,7 +88,8 @@ func New() *App {
 		},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Replace(middleware.TrustHosts{Hosts: hosts})
-			m.Proxies = []string{"127.0.0.1", "::1"}
+			// BOT_TRUSTED_PROXIES: extra TLS proxy IPs/CIDRs (Caddy in another container); "*" is ignored.
+			m.Proxies = append([]string{"127.0.0.1", "::1"}, proxies...)
 		},
 		Routes: laravel.Routes{
 			Bare: func(route *routing.Router, _ *config.Config) {
@@ -107,6 +114,7 @@ func New() *App {
 		Migrations: idstore.Migrations(),
 		Commands: []laravel.Command{
 			&cli.TokenCommand{Identity: ident},
+			&cli.PasswordCommand{Identity: ident},
 			&cli.LoginURLCommand{Identity: ident, Messenger: msvc},
 			&cli.UserCommand{Messenger: msvc},
 			&cli.BotFatherCommand{Messenger: msvc},

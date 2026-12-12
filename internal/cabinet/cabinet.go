@@ -27,8 +27,11 @@ var Endpoints = []string{
 // Client calls smartycab.
 type Client struct {
 	BaseURL string
-	Token   string
-	HTTP    *http.Client
+	// PublicURL is the cabinet address for people (links in replies): SMARTYCAB_PUBLIC_URL, else BaseURL. BaseURL may
+	// be an internal address (http://127.0.0.1:18130) that a browser cannot open.
+	PublicURL string
+	Token     string
+	HTTP      *http.Client
 }
 
 // FromEnv returns a client when SMARTYCAB_URL and SMARTYCAB_API_TOKEN are set, else nil.
@@ -37,7 +40,11 @@ func FromEnv() *Client {
 	if u == "" || t == "" {
 		return nil
 	}
-	return &Client{BaseURL: u, Token: t, HTTP: &http.Client{Timeout: 15 * time.Second}}
+	pub := strings.TrimRight(os.Getenv("SMARTYCAB_PUBLIC_URL"), "/")
+	if pub == "" {
+		pub = u
+	}
+	return &Client{BaseURL: u, PublicURL: pub, Token: t, HTTP: &http.Client{Timeout: 15 * time.Second}}
 }
 
 // Error is a refused call; Message comes from smartycab's problem body.
@@ -240,4 +247,12 @@ func (c *Client) Pages(ctx context.Context, limit, offset int) ([]PageSummary, i
 	}
 	err := c.do(ctx, http.MethodGet, "/api/v1/pages?"+q.Encode(), nil, &p)
 	return p.Items, p.Total, err
+}
+
+// Link is the cabinet address to show people (PublicURL, else BaseURL).
+func (c *Client) Link() string {
+	if c.PublicURL != "" {
+		return c.PublicURL
+	}
+	return c.BaseURL
 }

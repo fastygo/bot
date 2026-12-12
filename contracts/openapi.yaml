@@ -79,12 +79,12 @@ paths:
     post:
       operationId: authLogin
       tags: [auth]
-      summary: Browser login with the host token (only when BOT_BROWSER_LOGIN is not false).
+      summary: Browser login with a username + password (bot password set NAME) or the host token (only when BOT_BROWSER_LOGIN is not false).
       security: []
       requestBody:
         content:
           application/json:
-            schema: {type: object, required: [token], properties: {token: {type: string}}}
+            schema: {type: object, properties: {token: {type: string}, username: {type: string}, password: {type: string, format: password}}}
       responses:
         '204': {description: Session cookie set.}
         '401': {$ref: '#/components/responses/Unauthorized'}

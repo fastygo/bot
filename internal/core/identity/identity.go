@@ -78,6 +78,12 @@ type Store interface {
 	FindSession(ctx context.Context, hash string, now time.Time) (Session, bool, error)
 	TouchSession(ctx context.Context, hash string, lastSeenAt, expiresAt time.Time) error
 	DeleteSession(ctx context.Context, hash string) error
+
+	// SetPassword stores (or replaces) an account's argon2id hash.
+	SetPassword(ctx context.Context, username, hash string, now time.Time) error
+	// PasswordHash returns "" when there is no such account.
+	PasswordHash(ctx context.Context, username string) (string, error)
+	DeletePassword(ctx context.Context, username string) (bool, error)
 }
 
 // Service implements the identity rules on a Store. OwnerID is the messenger user the host token stands for.

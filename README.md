@@ -89,7 +89,9 @@ client API) and type `/start`.
 | Messenger (`bot serve`) | `127.0.0.1:18140` (`SERVER_PORT`) |
 | First bot server | `18141` and up (one port per bot) |
 
-Loopback only. Extra Host headers: `BOT_ALLOWED_HOSTS=example.local`.
+Loopback only. Extra Host headers: `BOT_ALLOWED_HOSTS=example.local`. A TLS proxy in another container:
+`BOT_TRUSTED_PROXIES=10.0.0.1` (IPs/CIDRs; `*` is ignored). Web sign-in with a password:
+`printf '%s\n' "$PW" | bin/bot password set admin`.
 
 ### CLI
 
@@ -122,7 +124,8 @@ See [contracts/openapi.yaml](contracts/openapi.yaml). Highlights:
 | Env | Purpose |
 | --- | --- |
 | `XAI_API_KEY` | xAI key (OpenAI-compatible `https://api.x.ai/v1`). Never logged. |
-| `SMARTYCAB_URL` | Base URL of a running smartycab (`http://127.0.0.1:18130`). |
+| `SMARTYCAB_URL` | Base URL of a running smartycab (`http://127.0.0.1:18130`); keep it internal (loopback or the container address). |
+| `SMARTYCAB_PUBLIC_URL` | Cabinet address shown in replies (e.g. `https://cab.app.buildy.tw`); default `SMARTYCAB_URL`. |
 | `SMARTYCAB_API_TOKEN` | API token with scopes `read,boards:write,pages:write` (`pages:write` for `/page`). Never logged. |
 
 Endpoints used: `GET /api/v1/state`, `GET|POST /api/v1/cards`,

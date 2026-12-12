@@ -88,7 +88,14 @@ func Auth(route *routing.Router, svc *identity.Service, browserLogin bool) {
 
 		if browserLogin {
 			route.Post(LoginPath, func(r *web.Request) *web.Response {
-				opened, err := svc.Login(r.Context(), r.PostFormValue("token"))
+				// username + password (bot password set NAME), else the host token.
+				var opened identity.Opened
+				var err error
+				if user := r.PostFormValue("username"); user != "" {
+					opened, err = svc.LoginPassword(r.Context(), user, r.PostFormValue("password"))
+				} else {
+					opened, err = svc.Login(r.Context(), r.PostFormValue("token"))
+				}
 				if err != nil {
 					return fail(err)
 				}

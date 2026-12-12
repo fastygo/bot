@@ -128,3 +128,30 @@ func (SQL) DeleteSession(ctx context.Context, hash string) error {
 	_, err := db.Exec(ctx, "DELETE FROM identity_sessions WHERE session_hash = ?", hash)
 	return err
 }
+
+func (SQL) SetPassword(ctx context.Context, username, hash string, now time.Time) error {
+	return db.Transaction(ctx, func(ctx context.Context) error {
+		if _, err := db.Exec(ctx, "DELETE FROM identity_passwords WHERE username = ?", username); err != nil {
+			return err
+		}
+		_, err := db.Exec(ctx, "INSERT INTO identity_passwords (username, password_hash, created_at) VALUES (?, ?, ?)", username, hash, ts(now))
+		return err
+	})
+}
+
+func (SQL) PasswordHash(ctx context.Context, username string) (string, error) {
+	rows, err := db.Select[string](ctx, "SELECT password_hash FROM identity_passwords WHERE username = ?", username)
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	return rows[0], nil
+}
+
+func (SQL) DeletePassword(ctx context.Context, username string) (bool, error) {
+	res, err := db.Exec(ctx, "DELETE FROM identity_passwords WHERE username = ?", username)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}

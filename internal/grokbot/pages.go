@@ -198,7 +198,7 @@ func (b *Bot) cmdPage(ctx context.Context, m *botapi.Message, desc string) {
 		return
 	}
 	text := fmt.Sprintf("📄 Страница «%s» сохранена в кабинете.\n• id: %s\n• slug: %s\n• блоков: %d\n• версия: %d\n\nОткрыть конструктор: %s/constructor\nСписок страниц: /pages",
-		page.Name, page.ID, doc.Slug, len(doc.Blocks), page.Version, b.Cabinet.BaseURL)
+		page.Name, page.ID, doc.Slug, len(doc.Blocks), page.Version, b.Cabinet.Link())
 	b.edit(ctx, chatID, wait, text, nil)
 }
 
@@ -259,6 +259,6 @@ func (b *Bot) cmdPages(ctx context.Context, chatID int64) {
 			sb.WriteString(" «" + title + "»")
 		}
 	}
-	sb.WriteString("\n\nКонструктор: " + b.Cabinet.BaseURL + "/constructor")
+	sb.WriteString("\n\nКонструктор: " + b.Cabinet.Link() + "/constructor")
 	b.send(ctx, chatID, sb.String(), nil, 0)
 }
