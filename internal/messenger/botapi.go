@@ -106,6 +106,7 @@ func badRequest(msg string) error { return errorf(ErrInvalid, msg) }
 
 // Call runs one method. params is the JSON object of the method's parameters.
 func (b *BotSession) Call(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	method = botapi.CanonicalMethod(method, Methods) // Bot API method names are case-insensitive
 	if len(bytes.TrimSpace(params)) == 0 {
 		params = json.RawMessage("{}")
 	}

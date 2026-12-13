@@ -3,6 +3,7 @@ package botapi
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Method is an outgoing Bot API method. MethodName is the path segment
@@ -632,7 +633,25 @@ func (s SetChatMenuButton) MarshalJSON() ([]byte, error) {
 }
 
 // DecodeMethod unmarshals JSON params into the Method named by methodName.
+// CanonicalMethod returns the spelling of method found in names, matching case-insensitively as Telegram does
+// (go-telegram/bot calls "logout" for logOut), or method unchanged.
+func CanonicalMethod(method string, names []string) string {
+	for _, n := range names {
+		if strings.EqualFold(n, method) {
+			return n
+		}
+	}
+	return method
+}
+
+// decodable are the methods DecodeMethod knows.
+var decodable = []string{"getUpdates", "setWebhook", "deleteWebhook", "getWebhookInfo", "getMe", "sendMessage", "editMessageText",
+	"editMessageReplyMarkup", "answerCallbackQuery", "answerInlineQuery", "sendPhoto", "sendDocument", "sendVideo", "sendAudio",
+	"sendVoice", "sendAnimation", "getFile", "sendChatAction", "deleteMessage", "setMyCommands", "getMyCommands",
+	"deleteMyCommands", "setChatMenuButton"}
+
 func DecodeMethod(methodName string, params json.RawMessage) (Method, error) {
+	methodName = CanonicalMethod(methodName, decodable)
 	if len(params) == 0 || string(params) == "null" {
 		params = []byte("{}")
 	}
