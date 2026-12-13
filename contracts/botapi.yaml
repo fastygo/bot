@@ -1,0 +1,422 @@
+# The Telegram Bot API subset served by this repository, machine-readable. Source of truth for:
+#   - internal/messenger (the server on bots.app, /bot{token}/{method}) and pkg/local (the in-process hub);
+#   - pkg/telegram (the client to api.telegram.org), which must send and parse what github.com/go-telegram/bot does.
+# tests/parity keeps this file, docs/bot-api.md, the routers and github.com/go-telegram/bot in sync (make parity).
+# A bot written for api.telegram.org against "portable" methods switches between the messenger, pkg/local and real
+# Telegram by changing only the server URL and the token.
+bot_api: "10.5"
+upstream: github.com/go-telegram/bot v1.31.1
+
+# Param status: honoured (acted on), ignored (accepted and has no effect), rejected (a non-empty value answers 400).
+# A map {messenger: …, local: …} gives a per-server status. Every parameter go-telegram/bot sends for a method must
+# be listed, so a new upstream parameter fails tests/parity until it is classified here.
+methods:
+  getMe:
+    on: [messenger, local]
+    params: {}
+  getUpdates:
+    on: [messenger, local]
+    params:
+      offset: honoured
+      limit: honoured
+      timeout: honoured # long polling, capped at 50 s
+      allowed_updates: honoured
+  setWebhook:
+    on: [messenger, local]
+    params:
+      url: honoured # messenger: HTTPS anywhere, plain HTTP only to loopback
+      secret_token: honoured # sent as X-Telegram-Bot-Api-Secret-Token
+      drop_pending_updates: honoured
+      max_connections: {messenger: ignored, local: honoured} # the messenger pushes one update at a time
+      allowed_updates: {messenger: ignored, local: honoured}
+      ip_address: ignored
+      certificate: ignored
+  deleteWebhook:
+    on: [messenger, local]
+    params:
+      drop_pending_updates: honoured
+  getWebhookInfo:
+    on: [messenger, local]
+    params: {}
+  sendMessage:
+    on: [messenger, local]
+    params:
+      chat_id: honoured # a private chat's id is the person's user id; 403 until the person writes first
+      text: honoured
+      reply_parameters: honoured
+      reply_markup: honoured # InlineKeyboardMarkup, ReplyKeyboardMarkup, ReplyKeyboardRemove; ForceReply accepted, no effect
+      entities: {messenger: honoured, local: ignored}
+      parse_mode: ignored # no HTML/Markdown: text is shown as sent
+      link_preview_options: ignored
+      disable_notification: ignored
+      protect_content: ignored
+      allow_paid_broadcast: ignored
+      message_effect_id: ignored
+      message_thread_id: ignored
+      direct_messages_topic_id: ignored
+      business_connection_id: ignored
+      ephemeral_message_parameters: ignored
+      suggested_post_parameters: ignored
+  editMessageText:
+    on: [messenger, local]
+    params:
+      chat_id: honoured
+      message_id: honoured
+      text: honoured
+      reply_markup: honoured # omitted: the inline keyboard is removed, as in Telegram
+      inline_message_id: rejected
+      parse_mode: ignored
+      entities: ignored # entities are re-parsed from the text
+      link_preview_options: ignored
+      rich_message: ignored
+      business_connection_id: ignored
+  editMessageReplyMarkup:
+    on: [messenger, local]
+    params:
+      chat_id: honoured
+      message_id: honoured
+      reply_markup: honoured
+      inline_message_id: rejected
+      business_connection_id: ignored
+  deleteMessage:
+    on: [messenger, local]
+    params:
+      chat_id: honoured
+      message_id: honoured
+  answerCallbackQuery:
+    on: [messenger, local]
+    params:
+      callback_query_id: honoured
+      text: honoured
+      show_alert: honoured
+      url: honoured
+      cache_time: ignored
+  answerInlineQuery:
+    on: [messenger, local]
+    params:
+      inline_query_id: honoured
+      results: honoured # only InlineQueryResultArticle with InputTextMessageContent; anything else is 400
+      cache_time: ignored
+      is_personal: ignored
+      next_offset: ignored
+      button: ignored
+  sendChatAction:
+    on: [messenger, local]
+    params:
+      chat_id: honoured
+      action: honoured
+      message_thread_id: ignored
+      business_connection_id: ignored
+  setMyCommands:
+    on: [messenger, local]
+    params:
+      commands: honoured
+      scope: ignored # default scope only
+      language_code: ignored
+  getMyCommands:
+    on: [messenger, local]
+    params:
+      scope: ignored
+      language_code: ignored
+  deleteMyCommands:
+    on: [messenger, local]
+    params:
+      scope: ignored
+      language_code: ignored
+  getChat:
+    on: [messenger]
+    params:
+      chat_id: honoured
+  getChatMember:
+    on: [messenger]
+    params:
+      chat_id: honoured
+      user_id: honoured
+  getChatMemberCount:
+    on: [messenger]
+    params:
+      chat_id: honoured
+  leaveChat:
+    on: [messenger]
+    params:
+      chat_id: honoured
+  close:
+    on: [messenger] # no-op
+    params: {}
+  logOut:
+    on: [messenger] # no-op
+    params: {}
+
+# Methods only pkg/local serves (uploads kept in memory for the PWA and embedded apps); the messenger answers 404.
+local_extensions: [sendPhoto, sendDocument, sendVideo, sendAudio, sendVoice, sendAnimation, getFile, setChatMenuButton]
+
+# Representative Bot API methods neither server implements: both answer 404 "Not Found".
+unsupported_methods: [sendSticker, sendPoll, sendDice, sendLocation, sendVenue, sendContact, sendMediaGroup, sendInvoice,
+  forwardMessage, copyMessage, editMessageCaption, editMessageMedia, stopPoll, setMessageReaction, pinChatMessage,
+  getChatAdministrators, banChatMember, createForumTopic, answerPreCheckoutQuery, setMyName, setMyDescription,
+  getUserProfilePhotos, getStarTransactions]
+
+update_types: [message, edited_message, callback_query, inline_query, my_chat_member]
+
+# error_code (and HTTP status) the servers answer, each checked through go-telegram/bot's error classes.
+errors:
+  400: Bad Request (invalid parameters, unknown group, missing message, not modified, rejected parameter)
+  401: Unauthorized (wrong or unknown token)
+  403: Forbidden (the person never wrote to the bot)
+  404: Not Found (unknown method)
+  409: Conflict (getUpdates while a webhook is set)
+
+# Why a go-telegram/bot model field is not in pkg/botapi (types.<Type>.omitted values).
+omission_reasons:
+  business: "Telegram Business is not implemented"
+  payments: "Payments, Stars, paid media, gifts, giveaways, suggested posts and TON are not implemented"
+  forum: "Forum topics and direct-message topics are not implemented"
+  media: "Media beyond uploads, stickers, polls, checklists, games, stories, live photos and rich messages are not part of the text subset"
+  service: "Service messages for chat events the servers never produce"
+  reactions_boosts: "Reactions and boosts are not implemented"
+  membership_links: "Invite links and join requests are not implemented"
+  presentation: "Presentation details not modelled: quotes and external replies, button styles and custom-emoji icons, entity date-time formats, inline query locations, thumbnail sizes"
+  keyboard_requests: "Reply-keyboard request_users / request_chat criteria are reduced to request_id"
+  bot_profile: "getMe capabilities the servers do not report (topics, guest and join-request queries, managed bots)"
+  newer: "Bot API features beyond the 10.5 subset (guest queries, ephemeral messages, widgets, managed bots, message generation)"
+  deprecated: "Superseded in the Bot API (request_user was replaced by request_users)"
+  upstream_quirk: "go-telegram/bot field that is not part of this Bot API type"
+
+# Deliberate differences between pkg/botapi types and their go-telegram/bot models, checked field by field by
+# tests/parity (TestTypesMatchGoTelegramModels). Key: the pkg/botapi type, or Ours/Upstream when the names differ.
+types:
+  BotCommand:
+    omitted:
+      is_ephemeral: newer
+  ChatJoinRequest:
+    omitted:
+      invite_link: membership_links
+      query_id: membership_links
+  ChatMemberUpdated:
+    omitted:
+      invite_link: membership_links
+      via_chat_folder_invite_link: membership_links
+      via_join_request: membership_links
+  ChosenInlineResult:
+    omitted:
+      location: presentation
+  InlineKeyboardButton:
+    omitted:
+      callback_game: media
+      disabled: presentation
+      icon_custom_emoji_id: presentation
+      style: presentation
+  InlineKeyboardMarkup:
+    omitted:
+      force_reply: upstream_quirk
+  InlineQuery:
+    omitted:
+      location: presentation
+  InlineQueryResultArticle:
+    omitted:
+      thumbnail_height: presentation
+      thumbnail_width: presentation
+    extensions:
+      type: 'go-telegram/bot writes "type": "article" in MarshalJSON; pkg/botapi carries it as a field'
+  KeyboardButton:
+    omitted:
+      icon_custom_emoji_id: presentation
+      request_managed_bot: newer
+      request_user: deprecated
+      style: presentation
+  "KeyboardButtonRequest/KeyboardButtonRequestChat":
+    omitted:
+      bot_administrator_rights: keyboard_requests
+      bot_is_member: keyboard_requests
+      chat_has_username: keyboard_requests
+      chat_is_channel: keyboard_requests
+      chat_is_created: keyboard_requests
+      chat_is_forum: keyboard_requests
+      request_photo: keyboard_requests
+      request_title: keyboard_requests
+      request_username: keyboard_requests
+      user_administrator_rights: keyboard_requests
+  "KeyboardButtonRequest/KeyboardButtonRequestUsers":
+    omitted:
+      max_quantity: keyboard_requests
+      request_name: keyboard_requests
+      request_photo: keyboard_requests
+      request_username: keyboard_requests
+      user_is_bot: keyboard_requests
+      user_is_premium: keyboard_requests
+  Message:
+    omitted:
+      boost_added: reactions_boosts
+      business_connection_id: business
+      chat_background_set: service
+      chat_owner_changed: service
+      chat_owner_left: service
+      chat_shared: service
+      checklist: media
+      checklist_tasks_added: media
+      checklist_tasks_done: media
+      community_chat_added: service
+      community_chat_joined: service
+      community_chat_removed: service
+      direct_message_price_changed: forum
+      direct_messages_topic: forum
+      ephemeral_message_id: newer
+      external_reply: presentation
+      forum_topic_closed: forum
+      forum_topic_created: forum
+      forum_topic_edited: forum
+      forum_topic_reopened: forum
+      game: media
+      general_forum_topic_hidden: forum
+      general_forum_topic_unhidden: forum
+      gift: payments
+      gift_upgrade_sent: payments
+      giveaway: payments
+      giveaway_completed: payments
+      giveaway_created: payments
+      giveaway_winners: payments
+      guest_bot_caller_chat: newer
+      guest_bot_caller_user: newer
+      guest_query_id: newer
+      invoice: payments
+      is_paid_post: payments
+      live_photo: media
+      managed_bot_created: newer
+      message_auto_delete_timer_changed: service
+      paid_media: payments
+      paid_message_price_changed: payments
+      paid_messages_waived: payments
+      paid_star_count: payments
+      passport_data: service
+      poll_option_added: media
+      poll_option_deleted: media
+      proximity_alert_triggered: service
+      quote: presentation
+      receiver_user: newer
+      refunded_payment: payments
+      reply_to_checklist_task_id: media
+      reply_to_poll_option_id: media
+      reply_to_story: media
+      rich_message: media
+      sender_boost_count: reactions_boosts
+      sender_business_bot: business
+      sender_tag: newer
+      story: media
+      successful_payment: payments
+      suggested_post_approval_failed: payments
+      suggested_post_approved: payments
+      suggested_post_declined: payments
+      suggested_post_info: payments
+      suggested_post_paid: payments
+      suggested_post_refunded: payments
+      ton_wallet_transfer: payments
+      unique_gift: payments
+      users_shared: service
+      video_chat_ended: service
+      video_chat_participants_invited: service
+      video_chat_scheduled: service
+      video_chat_started: service
+      widget: newer
+      write_access_allowed: service
+  MessageEntity:
+    omitted:
+      date_time_format: presentation
+      unix_time: presentation
+  Poll:
+    omitted:
+      allows_multiple_answers: media
+      allows_revoting: media
+      close_date: media
+      correct_option_ids: media
+      country_codes: media
+      description: media
+      description_entities: media
+      explanation: media
+      explanation_entities: media
+      explanation_media: media
+      is_anonymous: media
+      media: media
+      members_only: media
+      open_period: media
+      question_entities: media
+      total_voter_count: media
+      type: media
+  PollOption:
+    omitted:
+      added_by_chat: media
+      added_by_user: media
+      addition_date: media
+      media: media
+      persistent_id: media
+      text_entities: media
+  ReplyKeyboardMarkup:
+    omitted:
+      force_reply: upstream_quirk
+  ReplyParameters:
+    omitted:
+      checklist_task_id: media
+      ephemeral_message_id: newer
+      poll_option_id: media
+      quote: presentation
+      quote_entities: presentation
+      quote_parse_mode: presentation
+      quote_position: presentation
+      quote_rich_texts: presentation
+  Sticker:
+    omitted:
+      custom_emoji_id: media
+      mask_position: media
+      needs_repainting: media
+      premium_animation: media
+      thumbnail: media
+  Update:
+    omitted:
+      business_connection: business
+      business_message: business
+      chat_boost: reactions_boosts
+      deleted_business_messages: business
+      edited_business_message: business
+      guest_message: newer
+      managed_bot: newer
+      message_reaction: reactions_boosts
+      message_reaction_count: reactions_boosts
+      poll: media
+      poll_answer: media
+      pre_checkout_query: payments
+      purchased_paid_media: payments
+      removed_chat_boost: reactions_boosts
+      shared_widget_query: newer
+      shipping_query: payments
+      stopped_message_generation: newer
+      subscription: payments
+      widget_query: newer
+  User:
+    omitted:
+      allows_users_to_create_topics: bot_profile
+      can_manage_bots: bot_profile
+      has_topics_enabled: bot_profile
+      supports_guest_queries: bot_profile
+      supports_join_request_queries: bot_profile
+    extensions:
+      has_main_web_app: "getMe-only field of User; go-telegram/bot keeps it in BotFullInfo"
+  "User/BotFullInfo":
+    omitted:
+      active_usernames: bot_profile
+      allows_users_to_create_topics: bot_profile
+      can_manage_bots: bot_profile
+      has_topic_sidebar: bot_profile
+      has_topics_enabled: bot_profile
+      inline_query_placeholder: bot_profile
+      needs_inline_query_location: bot_profile
+      supports_guest_queries: bot_profile
+      supports_join_request_queries: bot_profile
+    extensions:
+      added_to_attachment_menu: "botapi.User is both User and the getMe result; BotFullInfo omits the plain-user fields"
+      is_premium: "botapi.User is both User and the getMe result; BotFullInfo omits the plain-user fields"
+      language_code: "botapi.User is both User and the getMe result; BotFullInfo omits the plain-user fields"
+      last_name: "botapi.User is both User and the getMe result; BotFullInfo omits the plain-user fields"
+  Video:
+    omitted:
+      cover: media
+      qualities: media
+      start_timestamp: media

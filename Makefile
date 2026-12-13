@@ -37,6 +37,10 @@ test-webpush: ## Vet and test the frozen Web Push code (-tags webpush)
 	$(GO) vet -tags webpush ./pkg/delivery
 	$(GO) test -tags webpush ./pkg/delivery
 
+.PHONY: parity
+parity: ## Bot API parity: go-telegram/bot vs pkg/local, the messenger and pkg/telegram
+	$(GO) test -count=1 ./tests/parity/ ./pkg/local/ ./pkg/telegram/
+
 .PHONY: race
 race: ## Run tests with the race detector
 	$(GO) test -race $(PKGS)

@@ -4,7 +4,8 @@ package contracts
 
 import "embed"
 
-// Files holds openapi.yaml, fixtures/*.json and the SQL migrations db/*.sql.
+// Files holds openapi.yaml (the client API), botapi.yaml (the Telegram Bot API subset, checked by tests/parity),
+// fixtures/*.json and the SQL migrations db/*.sql.
 //
-//go:embed openapi.yaml fixtures/*.json db/*.sql
+//go:embed openapi.yaml botapi.yaml fixtures/*.json db/*.sql
 var Files embed.FS

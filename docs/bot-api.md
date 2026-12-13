@@ -27,6 +27,10 @@ cannot match a path that starts with `/bot{token}`).
 | `setMyCommands` / `getMyCommands` | Default scope only. |
 | `getUpdates` | Long polling (`timeout` ≤ 50). Offset acknowledges; `allowed_updates` filters. `409` while a webhook is set. |
 | `setWebhook` / `deleteWebhook` / `getWebhookInfo` | HTTPS anywhere, or HTTP only to loopback (`127.0.0.1` / `localhost` / `::1`). Header `X-Telegram-Bot-Api-Secret-Token` when `secret_token` is set. |
+| `deleteMyCommands` | Default scope only. |
+| `getChat` / `getChatMember` / `getChatMemberCount` | Chats the bot is in (a private chat's id is the person's id). Messenger only. |
+| `leaveChat` | Groups. Messenger only. |
+| `close` / `logOut` | Accepted, no effect. Messenger only. |
 
 ## Update types delivered
 
@@ -47,6 +51,57 @@ other bots' messages.
 
 Media, stickers, polls, games, payments, forums, business, `parse_mode` /
 HTML/Markdown, `InlineKeyboardButton.web_app` / `login_url` / `callback_game`,
-`editMessageText` by `inline_message_id`, file uploads, `getChat` / chat
-administration methods beyond membership through the client API, Bot API method
-aliases not listed above. Unknown methods return `404`.
+`editMessageText` by `inline_message_id` (`400`), file uploads, chat
+administration methods beyond membership through the client API. Unknown methods
+return `404`. Method names are case-insensitive, as in Telegram.
+
+
+## Parity with Telegram and go-telegram/bot
+
+[`contracts/botapi.yaml`](../contracts/botapi.yaml) is the machine-readable form of
+this page: every method with the servers that serve it (`messenger`, `local`),
+each parameter as `honoured`, `ignored` or `rejected`, the update types, the
+error codes, and the deliberate differences between the
+[`pkg/botapi`](../pkg/botapi) types and `github.com/go-telegram/bot/models`.
+`tests/parity` enforces it:
+
+- **Interop**: the real `github.com/go-telegram/bot` client runs one shared,
+  table-driven suite against both servers, `pkg/local` and the messenger's HTTP
+  handler. A new transport plugs in by implementing `parity.Peer`.
+- **Types**: field by field, `pkg/botapi` against `go-telegram/bot/models`. A
+  renamed or missing field, a JSON tag or a JSON-kind mismatch fails, and so does
+  a new upstream field until it is added or listed under `types` with a reason.
+- **Contract sync**: the YAML against the messenger's router, `pkg/local`'s
+  dispatch, the parameters go-telegram/bot sends, and the tables on this page.
+- **Client**: `pkg/telegram` sends the same parameters and parses the same
+  responses, updates, webhooks and errors as go-telegram/bot (httptest fixtures in
+  `tests/parity/testdata`, no network, no real token).
+  Two differences are by design: `pkg/telegram` retries `429` (after
+  `retry_after`) and `5xx` where go-telegram/bot returns `TooManyRequestsError`,
+  and its webhook handler answers `401` to a wrong secret token where
+  go-telegram/bot answers `200`; neither delivers that update.
+
+Run `make parity` (it is part of `go test ./...` and CI). When
+`go-telegram/bot` is upgraded, the suite fails until the new upstream fields and
+parameters are reviewed in `contracts/botapi.yaml` (and `upstream:` is bumped).
+
+### Switching a bot between the messenger, pkg/local and Telegram
+
+Use only the methods on both servers (`on: [messenger, local]`); then only the
+server URL and the token change:
+
+```go
+// go-telegram/bot
+b, _ := bot.New(token, bot.WithServerURL(serverURL))
+// pkg/telegram
+api, _ := telegram.NewAPI(token, telegram.WithServerURL(serverURL))
+```
+
+| Target | Server URL | Token |
+| --- | --- | --- |
+| Telegram | `https://api.telegram.org` (the default) | from @BotFather in Telegram |
+| Messenger (bots.app) | the messenger's base URL, e.g. `https://bots.app.buildy.tw` | from BotFather in the messenger |
+| pkg/local | where `Hub.BotAPI()` is mounted | the `BotInfo.Token` given to the hub |
+
+Chat ids differ per server: keep them per target, never hard-code them.
+
