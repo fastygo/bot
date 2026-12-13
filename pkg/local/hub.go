@@ -81,6 +81,7 @@ type botInst struct {
 	handler      core.UpdateHandler
 	subs         map[int64]map[chan sseEvent]struct{}
 	callbacks    map[string]pendingCB
+	inlines      map[string]bool
 	files        map[string]*storedFile
 	filesByPath  map[string]*storedFile
 	nextFile     int64
@@ -200,6 +201,7 @@ func (h *Hub) AddBot(info BotInfo) error {
 		messages:     make(map[int64]map[int64]*botapi.Message),
 		subs:         make(map[int64]map[chan sseEvent]struct{}),
 		callbacks:    make(map[string]pendingCB),
+		inlines:      make(map[string]bool),
 		files:        make(map[string]*storedFile),
 		filesByPath:  make(map[string]*storedFile),
 	}
@@ -456,7 +458,7 @@ func (h *Hub) dispatch(ctx context.Context, token string, m botapi.Method) botap
 	case *botapi.AnswerCallbackQuery:
 		return h.doAnswerCallbackQuery(token, v)
 	case *botapi.AnswerInlineQuery:
-		return botapi.OKResult(true)
+		return h.doAnswerInlineQuery(token, v)
 	case *botapi.SendPhoto:
 		return h.doSendMedia(token, "photo", v.ChatID, v.Photo, v.Caption, v.ReplyMarkup)
 	case *botapi.SendDocument:
@@ -477,6 +479,10 @@ func (h *Hub) dispatch(ctx context.Context, token string, m botapi.Method) botap
 		return h.doDeleteMessage(token, v)
 	case *botapi.SetMyCommands:
 		return h.doSetMyCommands(token, v)
+	case *botapi.GetMyCommands:
+		return h.doGetMyCommands(token)
+	case *botapi.DeleteMyCommands:
+		return h.doSetMyCommands(token, &botapi.SetMyCommands{})
 	case *botapi.SetChatMenuButton:
 		return botapi.OKResult(true)
 	default:
@@ -623,13 +629,49 @@ func inlineMarkup(m botapi.ReplyMarkup) *botapi.InlineKeyboardMarkup {
 	}
 }
 
-func (h *Hub) doSendMessage(token string, p *botapi.SendMessage) botapi.Response {
-	if p.Text == "" {
-		return botapi.ErrorResult(400, "Bad Request: message text is empty")
+// Error descriptions shared with internal/messenger (the same Telegram wording).
+const (
+	errNoChat         = "Bad Request: chat not found"
+	errCantInitiate   = "Forbidden: bot can't initiate conversation with a user"
+	errQueryInvalid   = "Bad Request: query is too old and response timeout expired or query ID is invalid"
+	errNotModified    = "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"
+	errInlineMsgID    = "Bad Request: inline_message_id is not supported; edit by chat_id and message_id"
+	errCantEdit       = "Bad Request: message can't be edited"
+	errEditNotFound   = "Bad Request: message to edit not found"
+	errDeleteNotFound = "Bad Request: message to delete not found"
+)
+
+// chatLocked resolves a bot's chat_id as Telegram does for a bot: a chat the hub knows (a registered user or one who
+// wrote), 403 for a person the bot never talked to, 400 for an unknown group or a @username.
+func (h *Hub) chatLocked(id botapi.ChatID) (*botapi.Chat, *botapi.Response) {
+	n := id.Int64()
+	if id.IsUsername() || n == 0 {
+		r := botapi.ErrorResult(400, errNoChat)
+		return nil, &r
 	}
-	chatID := p.ChatID.Int64()
-	if p.ChatID.IsUsername() || chatID == 0 {
-		return botapi.ErrorResult(400, "Bad Request: chat not found")
+	if c, ok := h.chats[n]; ok {
+		return c, nil
+	}
+	if n > 0 {
+		r := botapi.ErrorResult(403, errCantInitiate)
+		return nil, &r
+	}
+	r := botapi.ErrorResult(400, errNoChat)
+	return nil, &r
+}
+
+func badRequest(err error) botapi.Response {
+	return botapi.ErrorResult(400, "Bad Request: "+err.Error())
+}
+
+func (h *Hub) doSendMessage(token string, p *botapi.SendMessage) botapi.Response {
+	text, err := botapi.CheckText(p.Text)
+	if err != nil {
+		return badRequest(err)
+	}
+	inline := inlineMarkup(p.ReplyMarkup)
+	if err := botapi.CheckInlineKeyboard(inline); err != nil {
+		return badRequest(err)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -637,21 +679,29 @@ func (h *Hub) doSendMessage(token string, p *botapi.SendMessage) botapi.Response
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	chat := h.ensureChatLocked(chatID)
-	from := b.user
-	msg := &botapi.Message{
-		MessageID:   h.nextMessageID(b),
-		From:        &from,
-		Date:        h.now().Unix(),
-		Chat:        *chat,
-		Text:        p.Text,
-		ReplyMarkup: inlineMarkup(p.ReplyMarkup),
+	chat, fail := h.chatLocked(p.ChatID)
+	if fail != nil {
+		return *fail
 	}
+	chatID := chat.ID
+	var replyTo *botapi.Message
 	if p.ReplyParameters != nil && p.ReplyParameters.MessageID != 0 {
 		if prev := h.lookupMessage(b, chatID, p.ReplyParameters.MessageID); prev != nil {
 			cp := *prev
-			msg.ReplyToMessage = &cp
+			replyTo = &cp
+		} else if !p.ReplyParameters.AllowSendingWithoutReply {
+			return botapi.ErrorResult(400, "Bad Request: message to be replied not found")
 		}
+	}
+	from := b.user
+	msg := &botapi.Message{
+		MessageID:      h.nextMessageID(b),
+		From:           &from,
+		Date:           h.now().Unix(),
+		Chat:           *chat,
+		Text:           text,
+		ReplyMarkup:    inline,
+		ReplyToMessage: replyTo,
 	}
 	h.storeMessage(b, msg)
 	raw, _ := json.Marshal(msg)
@@ -659,46 +709,94 @@ func (h *Hub) doSendMessage(token string, p *botapi.SendMessage) botapi.Response
 	return botapi.OKResult(msg)
 }
 
+// ownMessageLocked finds a message the bot sent, for an edit.
+func (h *Hub) ownMessageLocked(b *botInst, chatID botapi.ChatID, messageID int64, inlineID string) (*botapi.Message, *botapi.Response) {
+	fail := func(code int, desc string) (*botapi.Message, *botapi.Response) {
+		r := botapi.ErrorResult(code, desc)
+		return nil, &r
+	}
+	if inlineID != "" {
+		return fail(400, errInlineMsgID)
+	}
+	chat, bad := h.chatLocked(chatID)
+	if bad != nil {
+		return nil, bad
+	}
+	msg := h.lookupMessage(b, chat.ID, messageID)
+	if msg == nil {
+		return fail(400, errEditNotFound)
+	}
+	if msg.From == nil || msg.From.ID != b.user.ID {
+		return fail(400, errCantEdit)
+	}
+	cp := *msg
+	return &cp, nil
+}
+
+func sameMarkup(a, b *botapi.InlineKeyboardMarkup) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+
 func (h *Hub) doEditMessageText(token string, p *botapi.EditMessageText) botapi.Response {
-	chatID := p.ChatID.Int64()
+	text, err := botapi.CheckText(p.Text)
+	if err != nil {
+		return badRequest(err)
+	}
+	// As in Telegram, editMessageText without reply_markup removes the inline keyboard.
+	inline := inlineMarkup(p.ReplyMarkup)
+	if err := botapi.CheckInlineKeyboard(inline); err != nil {
+		return badRequest(err)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, err := h.botLocked(token)
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	msg := h.lookupMessage(b, chatID, p.MessageID)
-	if msg == nil {
-		return botapi.ErrorResult(400, "Bad Request: message to edit not found")
+	msg, fail := h.ownMessageLocked(b, p.ChatID, p.MessageID, p.InlineMessageID)
+	if fail != nil {
+		return *fail
 	}
-	msg.Text = p.Text
+	if msg.Text == text && sameMarkup(msg.ReplyMarkup, inline) {
+		return botapi.ErrorResult(400, errNotModified)
+	}
+	msg.Text = text
+	msg.ReplyMarkup = inline
 	msg.EditDate = h.now().Unix()
-	if p.ReplyMarkup != nil {
-		msg.ReplyMarkup = inlineMarkup(p.ReplyMarkup)
-	}
 	h.storeMessage(b, msg)
 	raw, _ := json.Marshal(msg)
-	h.emitSSE(b, chatID, sseEvent{Event: "edited_message", Data: raw})
+	h.emitSSE(b, msg.Chat.ID, sseEvent{Event: "edited_message", Data: raw})
 	return botapi.OKResult(msg)
 }
 
 func (h *Hub) doEditMessageReplyMarkup(token string, p *botapi.EditMessageReplyMarkup) botapi.Response {
-	chatID := p.ChatID.Int64()
+	inline := inlineMarkup(p.ReplyMarkup)
+	if p.ReplyMarkup != nil && inline == nil {
+		return botapi.ErrorResult(400, "Bad Request: only inline keyboards can be edited")
+	}
+	if err := botapi.CheckInlineKeyboard(inline); err != nil {
+		return badRequest(err)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, err := h.botLocked(token)
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	msg := h.lookupMessage(b, chatID, p.MessageID)
-	if msg == nil {
-		return botapi.ErrorResult(400, "Bad Request: message to edit not found")
+	msg, fail := h.ownMessageLocked(b, p.ChatID, p.MessageID, p.InlineMessageID)
+	if fail != nil {
+		return *fail
 	}
-	msg.ReplyMarkup = inlineMarkup(p.ReplyMarkup)
+	if sameMarkup(msg.ReplyMarkup, inline) {
+		return botapi.ErrorResult(400, errNotModified)
+	}
+	msg.ReplyMarkup = inline
 	msg.EditDate = h.now().Unix()
 	h.storeMessage(b, msg)
 	raw, _ := json.Marshal(msg)
-	h.emitSSE(b, chatID, sseEvent{Event: "edited_message", Data: raw})
+	h.emitSSE(b, msg.Chat.ID, sseEvent{Event: "edited_message", Data: raw})
 	return botapi.OKResult(msg)
 }
 
@@ -713,15 +811,34 @@ func (h *Hub) doAnswerCallbackQuery(token string, p *botapi.AnswerCallbackQuery)
 		return botapi.ErrorResult(400, "Bad Request: callback_query_id is empty")
 	}
 	meta, ok := b.callbacks[p.CallbackQueryID]
+	if !ok {
+		return botapi.ErrorResult(400, errQueryInvalid)
+	}
+	delete(b.callbacks, p.CallbackQueryID)
 	payload, _ := json.Marshal(map[string]any{
 		"callback_query_id": p.CallbackQueryID,
 		"text":              p.Text,
 		"show_alert":        p.ShowAlert,
 		"url":               p.URL,
 	})
-	if ok {
-		h.emitSSE(b, meta.ChatID, sseEvent{Event: "callback_answer", Data: payload})
+	h.emitSSE(b, meta.ChatID, sseEvent{Event: "callback_answer", Data: payload})
+	return botapi.OKResult(true)
+}
+
+func (h *Hub) doAnswerInlineQuery(token string, p *botapi.AnswerInlineQuery) botapi.Response {
+	if err := botapi.CheckInlineResults(p.Results); err != nil {
+		return badRequest(err)
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := h.botLocked(token)
+	if err != nil {
+		return botapi.ErrorResult(401, "Unauthorized")
+	}
+	if !b.inlines[p.InlineQueryID] {
+		return botapi.ErrorResult(400, errQueryInvalid)
+	}
+	delete(b.inlines, p.InlineQueryID)
 	return botapi.OKResult(true)
 }
 
@@ -804,15 +921,21 @@ func (h *Hub) doGetFile(token string, p *botapi.GetFile) botapi.Response {
 }
 
 func (h *Hub) doSendChatAction(token string, p *botapi.SendChatAction) botapi.Response {
-	chatID := p.ChatID.Int64()
+	if p.Action == "" {
+		return botapi.ErrorResult(400, "Bad Request: action is required")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, err := h.botLocked(token)
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	payload, _ := json.Marshal(map[string]any{"chat_id": chatID, "action": p.Action})
-	h.emitSSE(b, chatID, sseEvent{Event: "chat_action", Data: payload})
+	chat, fail := h.chatLocked(p.ChatID)
+	if fail != nil {
+		return *fail
+	}
+	payload, _ := json.Marshal(map[string]any{"chat_id": chat.ID, "action": p.Action})
+	h.emitSSE(b, chat.ID, sseEvent{Event: "chat_action", Data: payload})
 	return botapi.OKResult(true)
 }
 
@@ -824,23 +947,38 @@ func (h *Hub) doDeleteMessage(token string, p *botapi.DeleteMessage) botapi.Resp
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	if by := b.messages[chatID]; by != nil {
-		delete(by, p.MessageID)
+	if h.lookupMessage(b, chatID, p.MessageID) == nil {
+		return botapi.ErrorResult(400, errDeleteNotFound)
 	}
+	delete(b.messages[chatID], p.MessageID)
 	payload, _ := json.Marshal(map[string]any{"chat_id": chatID, "message_id": p.MessageID})
 	h.emitSSE(b, chatID, sseEvent{Event: "message_deleted", Data: payload})
 	return botapi.OKResult(true)
 }
 
 func (h *Hub) doSetMyCommands(token string, p *botapi.SetMyCommands) botapi.Response {
+	cmds, err := botapi.CheckCommands(p.Commands)
+	if err != nil {
+		return badRequest(err)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	b, err := h.botLocked(token)
 	if err != nil {
 		return botapi.ErrorResult(401, "Unauthorized")
 	}
-	b.commands = append([]botapi.BotCommand(nil), p.Commands...)
+	b.commands = cmds
 	return botapi.OKResult(true)
+}
+
+func (h *Hub) doGetMyCommands(token string) botapi.Response {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	b, err := h.botLocked(token)
+	if err != nil {
+		return botapi.ErrorResult(401, "Unauthorized")
+	}
+	return botapi.OKResult(append([]botapi.BotCommand{}, b.commands...))
 }
 
 // UserMessage injects a private-chat text update as if the user typed in PWA.
@@ -936,7 +1074,62 @@ func (h *Hub) UserInlineQuery(token string, ident identity.Identity, query strin
 		Query:    query,
 		ChatType: "sender",
 	}
+	b.inlines[iq.ID] = true
 	u, deliver := h.enqueueUpdate(b, botapi.Update{InlineQuery: iq})
+	h.mu.Unlock()
+	deliver()
+	return u, nil
+}
+
+// UserEdit edits a text message the user sent and queues an edited_message update.
+func (h *Hub) UserEdit(token string, ident identity.Identity, messageID int64, text string) (botapi.Update, error) {
+	h.mu.Lock()
+	b, err := h.botLocked(token)
+	if err != nil {
+		h.mu.Unlock()
+		return botapi.Update{}, err
+	}
+	orig := h.lookupMessage(b, ident.ChatID, messageID)
+	if orig == nil || orig.From == nil || orig.From.ID != ident.ChatID {
+		h.mu.Unlock()
+		return botapi.Update{}, fmt.Errorf("local: message %d of chat %d not found", messageID, ident.ChatID)
+	}
+	msg := *orig
+	msg.Text = text
+	msg.EditDate = h.now().Unix()
+	h.storeMessage(b, &msg)
+	u, deliver := h.enqueueUpdate(b, botapi.Update{EditedMessage: &msg})
+	h.mu.Unlock()
+	deliver()
+	return u, nil
+}
+
+// UserChatMember changes the bot's membership in the user's private chat, as Telegram reports a user blocking
+// (status "kicked") or restarting ("member") a bot, and queues a my_chat_member update.
+func (h *Hub) UserChatMember(token string, ident identity.Identity, status string) (botapi.Update, error) {
+	h.mu.Lock()
+	b, err := h.botLocked(token)
+	if err != nil {
+		h.mu.Unlock()
+		return botapi.Update{}, err
+	}
+	chat := h.ensureChatLocked(ident.ChatID)
+	from := botapi.User{ID: ident.ChatID, FirstName: ident.FirstName, LastName: ident.LastName, Username: ident.Username}
+	if u, ok := h.users[ident.ChatID]; ok {
+		from = *u
+	}
+	old := botapi.ChatMemberStatusMember
+	if status == botapi.ChatMemberStatusMember {
+		old = botapi.ChatMemberStatusKicked
+	}
+	cm := &botapi.ChatMemberUpdated{
+		Chat:          *chat,
+		From:          from,
+		Date:          h.now().Unix(),
+		OldChatMember: botapi.ChatMember{Status: old, User: b.user},
+		NewChatMember: botapi.ChatMember{Status: status, User: b.user},
+	}
+	u, deliver := h.enqueueUpdate(b, botapi.Update{MyChatMember: cm})
 	h.mu.Unlock()
 	deliver()
 	return u, nil

@@ -166,46 +166,13 @@ func readParams(r *http.Request) (json.RawMessage, map[string]botapi.InputFile, 
 				files[field] = botapi.FileBytes(fh.Filename, data)
 			}
 		}
-		params := formValuesToJSON(r.MultipartForm.Value)
+		params := botapi.FormParams(r.MultipartForm.Value)
 		return params, files, nil
 	default:
 		if err := r.ParseForm(); err != nil {
 			return []byte("{}"), nil, nil
 		}
 		vals := map[string][]string(r.Form)
-		return formValuesToJSON(vals), nil, nil
+		return botapi.FormParams(vals), nil, nil
 	}
-}
-
-func formValuesToJSON(values map[string][]string) json.RawMessage {
-	obj := make(map[string]any, len(values))
-	for k, vs := range values {
-		if len(vs) == 0 {
-			continue
-		}
-		v := vs[0]
-		var decoded any
-		if json.Unmarshal([]byte(v), &decoded) == nil {
-			obj[k] = decoded
-			continue
-		}
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			obj[k] = n
-			continue
-		}
-		if f, err := strconv.ParseFloat(v, 64); err == nil {
-			obj[k] = f
-			continue
-		}
-		if v == "true" || v == "false" {
-			obj[k] = v == "true"
-			continue
-		}
-		obj[k] = v
-	}
-	raw, _ := json.Marshal(obj)
-	if len(raw) == 0 {
-		return []byte("{}")
-	}
-	return raw
 }
