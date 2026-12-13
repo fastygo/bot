@@ -588,6 +588,24 @@ type SetMyCommands struct {
 // MethodName implements Method.
 func (*SetMyCommands) MethodName() string { return "setMyCommands" }
 
+// GetMyCommands https://core.telegram.org/bots/api#getmycommands
+type GetMyCommands struct {
+	Scope        json.RawMessage `json:"scope,omitempty"`
+	LanguageCode string          `json:"language_code,omitempty"`
+}
+
+// MethodName implements Method.
+func (*GetMyCommands) MethodName() string { return "getMyCommands" }
+
+// DeleteMyCommands https://core.telegram.org/bots/api#deletemycommands
+type DeleteMyCommands struct {
+	Scope        json.RawMessage `json:"scope,omitempty"`
+	LanguageCode string          `json:"language_code,omitempty"`
+}
+
+// MethodName implements Method.
+func (*DeleteMyCommands) MethodName() string { return "deleteMyCommands" }
+
 // SetChatMenuButton https://core.telegram.org/bots/api#setchatmenubutton
 type SetChatMenuButton struct {
 	ChatID     ChatID      `json:"chat_id,omitempty"`
@@ -660,6 +678,10 @@ func DecodeMethod(methodName string, params json.RawMessage) (Method, error) {
 		m = &DeleteMessage{}
 	case "setMyCommands":
 		m = &SetMyCommands{}
+	case "getMyCommands":
+		m = &GetMyCommands{}
+	case "deleteMyCommands":
+		m = &DeleteMyCommands{}
 	case "setChatMenuButton":
 		m = &SetChatMenuButton{}
 	default:
