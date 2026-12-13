@@ -1,0 +1,746 @@
+{
+ "_comment": "Bot API fixtures for pkg/telegram vs github.com/go-telegram/bot (tests/parity/client_test.go): each method's canonical request parameters and the result Telegram answers; updates for getUpdates and webhooks; error envelopes. Both clients must send exactly request and parse result to the same values.",
+ "methods": [
+  {
+   "name": "getMe",
+   "method": "getMe",
+   "request": {},
+   "result": {
+    "id": 4242,
+    "is_bot": true,
+    "first_name": "Parity",
+    "username": "parity_bot",
+    "can_join_groups": true,
+    "supports_inline_queries": true
+   }
+  },
+  {
+   "name": "sendMessage/inline-keyboard-and-reply",
+   "method": "sendMessage",
+   "request": {
+    "chat_id": 100,
+    "text": "Pick one",
+    "reply_parameters": {
+     "message_id": 6,
+     "allow_sending_without_reply": true
+    },
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "Yes",
+        "callback_data": "yes"
+       },
+       {
+        "text": "Site",
+        "url": "https://example.com/"
+       }
+      ],
+      [
+       {
+        "text": "Share",
+        "switch_inline_query": "cats"
+       },
+       {
+        "text": "Copy",
+        "copy_text": {
+         "text": "code-123"
+        }
+       }
+      ]
+     ]
+    }
+   },
+   "result": {
+    "message_id": 7,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650000,
+    "text": "Pick one",
+    "entities": [
+     {
+      "type": "bot_command",
+      "offset": 0,
+      "length": 6
+     }
+    ],
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "Yes",
+        "callback_data": "yes"
+       },
+       {
+        "text": "Site",
+        "url": "https://example.com/"
+       }
+      ],
+      [
+       {
+        "text": "Share",
+        "switch_inline_query": "cats"
+       },
+       {
+        "text": "Copy",
+        "copy_text": {
+         "text": "code-123"
+        }
+       }
+      ]
+     ]
+    },
+    "reply_to_message": {
+     "message_id": 6,
+     "from": {
+      "id": 100,
+      "is_bot": false,
+      "first_name": "Ada",
+      "username": "ada",
+      "language_code": "en"
+     },
+     "chat": {
+      "id": 100,
+      "type": "private",
+      "first_name": "Ada",
+      "username": "ada"
+     },
+     "date": 1765649990,
+     "text": "/start"
+    }
+   }
+  },
+  {
+   "name": "sendMessage/numeric-text",
+   "method": "sendMessage",
+   "request": {
+    "chat_id": 100,
+    "text": "42"
+   },
+   "result": {
+    "message_id": 8,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650001,
+    "text": "42"
+   }
+  },
+  {
+   "name": "sendMessage/reply-keyboard",
+   "method": "sendMessage",
+   "request": {
+    "chat_id": 100,
+    "text": "Choose",
+    "reply_markup": {
+     "keyboard": [
+      [
+       {
+        "text": "A"
+       },
+       {
+        "text": "B"
+       }
+      ]
+     ],
+     "resize_keyboard": true,
+     "is_persistent": true,
+     "one_time_keyboard": true,
+     "input_field_placeholder": "pick"
+    }
+   },
+   "result": {
+    "message_id": 9,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650002,
+    "text": "Choose"
+   }
+  },
+  {
+   "name": "sendMessage/remove-keyboard",
+   "method": "sendMessage",
+   "request": {
+    "chat_id": 100,
+    "text": "Gone",
+    "reply_markup": {
+     "remove_keyboard": true
+    }
+   },
+   "result": {
+    "message_id": 10,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650003,
+    "text": "Gone"
+   }
+  },
+  {
+   "name": "sendMessage/force-reply",
+   "method": "sendMessage",
+   "request": {
+    "chat_id": -1001,
+    "text": "Answer me",
+    "reply_markup": {
+     "force_reply": true,
+     "input_field_placeholder": "here"
+    }
+   },
+   "result": {
+    "message_id": 11,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": -1001,
+     "type": "group",
+     "title": "Team"
+    },
+    "date": 1765650004,
+    "text": "Answer me"
+   }
+  },
+  {
+   "name": "editMessageText",
+   "method": "editMessageText",
+   "request": {
+    "chat_id": 100,
+    "message_id": 7,
+    "text": "Picked",
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "Undo",
+        "callback_data": "undo"
+       }
+      ]
+     ]
+    }
+   },
+   "result": {
+    "message_id": 7,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650000,
+    "edit_date": 1765650100,
+    "text": "Picked",
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "Undo",
+        "callback_data": "undo"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "editMessageReplyMarkup",
+   "method": "editMessageReplyMarkup",
+   "request": {
+    "chat_id": 100,
+    "message_id": 7,
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "B",
+        "callback_data": "b"
+       }
+      ]
+     ]
+    }
+   },
+   "result": {
+    "message_id": 7,
+    "from": {
+     "id": 4242,
+     "is_bot": true,
+     "first_name": "Parity",
+     "username": "parity_bot"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650000,
+    "edit_date": 1765650101,
+    "text": "Picked",
+    "reply_markup": {
+     "inline_keyboard": [
+      [
+       {
+        "text": "B",
+        "callback_data": "b"
+       }
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "name": "deleteMessage",
+   "method": "deleteMessage",
+   "request": {
+    "chat_id": 100,
+    "message_id": 7
+   },
+   "result": true
+  },
+  {
+   "name": "answerCallbackQuery",
+   "method": "answerCallbackQuery",
+   "request": {
+    "callback_query_id": "4382bfdwdsb323b2d9",
+    "text": "Saved",
+    "show_alert": true,
+    "cache_time": 5
+   },
+   "result": true
+  },
+  {
+   "name": "answerInlineQuery",
+   "method": "answerInlineQuery",
+   "request": {
+    "inline_query_id": "iq-1",
+    "results": [
+     {
+      "type": "article",
+      "id": "a1",
+      "title": "Cats!",
+      "input_message_content": {
+       "message_text": "🐱 cats"
+      },
+      "description": "all the cats"
+     }
+    ],
+    "cache_time": 10,
+    "is_personal": true,
+    "next_offset": "20"
+   },
+   "result": true
+  },
+  {
+   "name": "sendChatAction",
+   "method": "sendChatAction",
+   "request": {
+    "chat_id": 100,
+    "action": "typing"
+   },
+   "result": true
+  },
+  {
+   "name": "setMyCommands",
+   "method": "setMyCommands",
+   "request": {
+    "commands": [
+     {
+      "command": "start",
+      "description": "Begin"
+     },
+     {
+      "command": "help",
+      "description": "How it works"
+     }
+    ]
+   },
+   "result": true
+  },
+  {
+   "name": "getMyCommands",
+   "method": "getMyCommands",
+   "request": {},
+   "result": [
+    {
+     "command": "start",
+     "description": "Begin"
+    },
+    {
+     "command": "help",
+     "description": "How it works"
+    }
+   ]
+  },
+  {
+   "name": "deleteMyCommands",
+   "method": "deleteMyCommands",
+   "request": {},
+   "result": true
+  },
+  {
+   "name": "setWebhook",
+   "method": "setWebhook",
+   "request": {
+    "url": "https://bot.example.com/hook",
+    "secret_token": "s3cr3t_TOKEN-1",
+    "drop_pending_updates": true,
+    "max_connections": 10,
+    "allowed_updates": [
+     "message",
+     "callback_query"
+    ]
+   },
+   "result": true
+  },
+  {
+   "name": "deleteWebhook",
+   "method": "deleteWebhook",
+   "request": {
+    "drop_pending_updates": true
+   },
+   "result": true
+  },
+  {
+   "name": "getWebhookInfo",
+   "method": "getWebhookInfo",
+   "request": {},
+   "result": {
+    "url": "https://bot.example.com/hook",
+    "has_custom_certificate": false,
+    "pending_update_count": 3,
+    "last_error_date": 1765650000,
+    "last_error_message": "wrong response from the webhook: 502",
+    "max_connections": 10,
+    "allowed_updates": [
+     "message",
+     "callback_query"
+    ]
+   }
+  }
+ ],
+ "updates": [
+  {
+   "update_id": 501,
+   "message": {
+    "message_id": 6,
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765649990,
+    "text": "/start@parity_bot hi",
+    "entities": [
+     {
+      "type": "bot_command",
+      "offset": 0,
+      "length": 17
+     }
+    ]
+   }
+  },
+  {
+   "update_id": 502,
+   "edited_message": {
+    "message_id": 6,
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765649990,
+    "edit_date": 1765649999,
+    "text": "/start edited"
+   }
+  },
+  {
+   "update_id": 503,
+   "message": {
+    "message_id": 12,
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "date": 1765650010,
+    "text": "fwd",
+    "forward_origin": {
+     "type": "user",
+     "date": 1765640000,
+     "sender_user": {
+      "id": 200,
+      "is_bot": false,
+      "first_name": "Bob"
+     }
+    }
+   }
+  },
+  {
+   "update_id": 504,
+   "callback_query": {
+    "id": "4382bfdwdsb323b2d9",
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "message": {
+     "message_id": 7,
+     "from": {
+      "id": 4242,
+      "is_bot": true,
+      "first_name": "Parity",
+      "username": "parity_bot"
+     },
+     "chat": {
+      "id": 100,
+      "type": "private",
+      "first_name": "Ada",
+      "username": "ada"
+     },
+     "date": 1765650000,
+     "text": "Pick one",
+     "reply_markup": {
+      "inline_keyboard": [
+       [
+        {
+         "text": "Yes",
+         "callback_data": "yes"
+        }
+       ]
+      ]
+     }
+    },
+    "chat_instance": "-7429281",
+    "data": "yes"
+   }
+  },
+  {
+   "update_id": 505,
+   "inline_query": {
+    "id": "iq-1",
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "query": "cats",
+    "offset": "",
+    "chat_type": "sender"
+   }
+  },
+  {
+   "update_id": 506,
+   "my_chat_member": {
+    "chat": {
+     "id": -1001,
+     "type": "group",
+     "title": "Team"
+    },
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "date": 1765650020,
+    "old_chat_member": {
+     "status": "left",
+     "user": {
+      "id": 4242,
+      "is_bot": true,
+      "first_name": "Parity",
+      "username": "parity_bot"
+     }
+    },
+    "new_chat_member": {
+     "status": "member",
+     "user": {
+      "id": 4242,
+      "is_bot": true,
+      "first_name": "Parity",
+      "username": "parity_bot"
+     }
+    }
+   }
+  },
+  {
+   "update_id": 507,
+   "my_chat_member": {
+    "chat": {
+     "id": 100,
+     "type": "private",
+     "first_name": "Ada",
+     "username": "ada"
+    },
+    "from": {
+     "id": 100,
+     "is_bot": false,
+     "first_name": "Ada",
+     "username": "ada",
+     "language_code": "en"
+    },
+    "date": 1765650030,
+    "old_chat_member": {
+     "status": "member",
+     "user": {
+      "id": 4242,
+      "is_bot": true,
+      "first_name": "Parity",
+      "username": "parity_bot"
+     }
+    },
+    "new_chat_member": {
+     "status": "kicked",
+     "user": {
+      "id": 4242,
+      "is_bot": true,
+      "first_name": "Parity",
+      "username": "parity_bot"
+     },
+     "until_date": 0
+    }
+   }
+  }
+ ],
+ "errors": [
+  {
+   "name": "400",
+   "envelope": {
+    "ok": false,
+    "error_code": 400,
+    "description": "Bad Request: chat not found"
+   }
+  },
+  {
+   "name": "400-migrate",
+   "envelope": {
+    "ok": false,
+    "error_code": 400,
+    "description": "Bad Request: group chat was upgraded to a supergroup chat",
+    "parameters": {
+     "migrate_to_chat_id": -1001234567890
+    }
+   }
+  },
+  {
+   "name": "401",
+   "envelope": {
+    "ok": false,
+    "error_code": 401,
+    "description": "Unauthorized"
+   }
+  },
+  {
+   "name": "403",
+   "envelope": {
+    "ok": false,
+    "error_code": 403,
+    "description": "Forbidden: bot was blocked by the user"
+   }
+  },
+  {
+   "name": "404",
+   "envelope": {
+    "ok": false,
+    "error_code": 404,
+    "description": "Not Found"
+   }
+  },
+  {
+   "name": "409",
+   "envelope": {
+    "ok": false,
+    "error_code": 409,
+    "description": "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"
+   }
+  },
+  {
+   "name": "429",
+   "envelope": {
+    "ok": false,
+    "error_code": 429,
+    "description": "Too Many Requests: retry after 5",
+    "parameters": {
+     "retry_after": 5
+    }
+   }
+  }
+ ]
+}
