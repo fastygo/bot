@@ -30,7 +30,7 @@ func ParseBotPath(path string) (token, method string, ok bool) {
 // BotAPI answers a Telegram-shaped Bot API call: POST/GET /bot<token>/<method> with JSON, form or query params.
 // The token never appears in the answer or logs.
 func BotAPI(m *messenger.Service, r *web.Request, token, method string) *web.Response {
-	params, err := readParams(r.Request)
+	params, err := readParams(r)
 	var resp botapi.Response
 	if err != nil {
 		resp = botapi.ErrorResult(400, "Bad Request: "+err.Error())
@@ -47,7 +47,9 @@ func BotAPI(m *messenger.Service, r *web.Request, token, method string) *web.Res
 	return web.JSON(v1(resp)).WithStatus(status).WithHeader("Cache-Control", "no-store")
 }
 
-func readParams(r *http.Request) (json.RawMessage, error) {
+// readParams reads a method's parameters from the query string and a JSON, x-www-form-urlencoded or multipart body
+// (github.com/go-telegram/bot sends every call as multipart/form-data).
+func readParams(r *web.Request) (json.RawMessage, error) {
 	values := map[string][]string(r.URL.Query())
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	switch media {
@@ -57,7 +59,7 @@ func readParams(r *http.Request) (json.RawMessage, error) {
 			return nil, err
 		}
 		if strings.TrimSpace(string(b)) == "" {
-			return formToJSON(values), nil
+			return botapi.FormParams(values), nil
 		}
 		return normalizeJSON(b), nil
 	case "multipart/form-data":
@@ -65,6 +67,22 @@ func readParams(r *http.Request) (json.RawMessage, error) {
 			for k, v := range r.MultipartForm.Value {
 				values[k] = v
 			}
+			break
+		}
+		// The framework reads a multipart body into the request input before the handler runs, so r.Body is
+		// drained: take the fields from the parsed input instead.
+		if err := r.ParseInput(); err != nil {
+			return nil, err
+		}
+		body := map[string][]string{}
+		r.Transform(func(key string, v any) any {
+			if s, ok := v.(string); ok {
+				body[key] = append(body[key], s)
+			}
+			return v
+		})
+		for k, v := range body {
+			values[k] = v
 		}
 	case "application/x-www-form-urlencoded":
 		if err := r.ParseForm(); err == nil {
@@ -73,30 +91,7 @@ func readParams(r *http.Request) (json.RawMessage, error) {
 			}
 		}
 	}
-	return formToJSON(values), nil
-}
-
-// formToJSON turns form values into a JSON object: JSON-looking values (reply_markup, numbers, booleans) decode.
-func formToJSON(values map[string][]string) json.RawMessage {
-	obj := make(map[string]any, len(values))
-	for k, vs := range values {
-		if len(vs) == 0 {
-			continue
-		}
-		v := vs[0]
-		var decoded any
-		if (strings.HasPrefix(v, "{") || strings.HasPrefix(v, "[")) && json.Unmarshal([]byte(v), &decoded) == nil {
-			obj[k] = decoded
-		} else if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			obj[k] = n
-		} else if v == "true" || v == "false" {
-			obj[k] = v == "true"
-		} else {
-			obj[k] = v
-		}
-	}
-	raw, _ := json.Marshal(obj)
-	return raw
+	return botapi.FormParams(values), nil
 }
 
 // nested are parameters that libraries often send JSON-encoded inside a string, even in a JSON body.

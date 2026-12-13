@@ -536,12 +536,9 @@ func (s *Service) History(ctx context.Context, uid, chatID, before int64, limit 
 }
 
 func checkText(text string) (string, error) {
-	text = strings.TrimRight(text, " \n\t")
-	if strings.TrimSpace(text) == "" {
-		return "", errorf(ErrInvalid, "message text is empty")
-	}
-	if len([]rune(text)) > MaxTextLength {
-		return "", errorf(ErrInvalid, "message is too long")
+	text, err := botapi.CheckText(text)
+	if err != nil {
+		return "", errorf(ErrInvalid, err.Error())
 	}
 	return text, nil
 }

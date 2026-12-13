@@ -261,24 +261,8 @@ func (b *BotSession) Call(ctx context.Context, method string, params json.RawMes
 }
 
 func validInlineResults(raw json.RawMessage) error {
-	var rs []struct {
-		Type                string `json:"type"`
-		ID                  string `json:"id"`
-		Title               string `json:"title"`
-		InputMessageContent *struct {
-			MessageText string `json:"message_text"`
-		} `json:"input_message_content"`
-	}
-	if err := json.Unmarshal(raw, &rs); err != nil {
-		return badRequest("results must be an array of InlineQueryResult")
-	}
-	if len(rs) > 50 {
-		return badRequest("too many inline query results")
-	}
-	for _, r := range rs {
-		if r.Type != "article" || r.ID == "" || r.Title == "" || r.InputMessageContent == nil || r.InputMessageContent.MessageText == "" {
-			return badRequest("only InlineQueryResultArticle with id, title and input_message_content.message_text is supported")
-		}
+	if err := botapi.CheckInlineResults(raw); err != nil {
+		return badRequest(err.Error())
 	}
 	return nil
 }
@@ -327,18 +311,8 @@ func markupJSON(m botapi.ReplyMarkup) (inline *botapi.InlineKeyboardMarkup, keyb
 	case nil:
 		return nil, "", false, nil
 	case *botapi.InlineKeyboardMarkup:
-		for _, row := range v.InlineKeyboard {
-			for _, btn := range row {
-				if btn.Text == "" {
-					return nil, "", false, badRequest("inline keyboard button text is empty")
-				}
-				if len(btn.CallbackData) > 64 {
-					return nil, "", false, badRequest("BUTTON_DATA_INVALID")
-				}
-				if btn.CallbackData == "" && btn.URL == "" && btn.SwitchInlineQuery == nil && btn.SwitchInlineQueryCurrentChat == nil && btn.CopyText == nil {
-					return nil, "", false, badRequest("inline keyboard button must have callback_data, url, switch_inline_query* or copy_text")
-				}
-			}
+		if err := botapi.CheckInlineKeyboard(v); err != nil {
+			return nil, "", false, badRequest(err.Error())
 		}
 		return v, "", false, nil
 	case *botapi.ReplyKeyboardMarkup:

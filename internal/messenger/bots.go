@@ -2,7 +2,6 @@ package messenger
 
 import (
 	"context"
-	"regexp"
 	"strings"
 
 	"github.com/fastygo/bot/pkg/botapi"
@@ -176,24 +175,12 @@ func (s *Service) EditBot(ctx context.Context, ownerID int64, username string, e
 	return s.botInfo(ctx, b), nil
 }
 
-var commandRe = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
-
-// CheckCommands validates a command list (Telegram rules: 1-32 chars a-z0-9_, description 1-256, at most 100).
+// CheckCommands validates a command list (Telegram rules: 1-32 chars a-z0-9_, description 1-256, at most 100); the
+// rules are botapi.CheckCommands, shared with pkg/local.
 func CheckCommands(cmds []botapi.BotCommand) ([]botapi.BotCommand, error) {
-	if len(cmds) > 100 {
-		return nil, errorf(ErrInvalid, "too many commands")
-	}
-	out := make([]botapi.BotCommand, 0, len(cmds))
-	for _, c := range cmds {
-		c.Command = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(c.Command), "/"))
-		c.Description = strings.TrimSpace(c.Description)
-		if !commandRe.MatchString(c.Command) {
-			return nil, errorf(ErrInvalid, "command must be 1-32 characters: a-z, 0-9 and _")
-		}
-		if c.Description == "" || len([]rune(c.Description)) > 256 {
-			return nil, errorf(ErrInvalid, "command description must be 1-256 characters")
-		}
-		out = append(out, c)
+	out, err := botapi.CheckCommands(cmds)
+	if err != nil {
+		return nil, errorf(ErrInvalid, err.Error())
 	}
 	return out, nil
 }
