@@ -247,6 +247,9 @@ func TestUnsyncedGateDoesNotHandle(t *testing.T) {
 func TestStartPollingSendsReply(t *testing.T) {
 	var mu sync.Mutex
 	var updatesServed int
+	// stop releases a parked long poll: the server may not see the client hang up (the body is unread), and
+	// httptest.Server.Close waits for active handlers.
+	stop := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		w.Header().Set("Content-Type", "application/json")
@@ -259,7 +262,10 @@ func TestStartPollingSendsReply(t *testing.T) {
 				_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":1,"message":{"message_id":1,"date":1,"chat":{"id":5,"type":"private"},"text":"hi","from":{"id":5,"is_bot":false,"first_name":"A"}}}]}`))
 				return
 			}
-			<-r.Context().Done()
+			select {
+			case <-r.Context().Done():
+			case <-stop:
+			}
 			_, _ = w.Write([]byte(`{"ok":true,"result":[]}`))
 			return
 		}
@@ -270,6 +276,7 @@ func TestStartPollingSendsReply(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(stop) }) // runs before srv.Close
 
 	got := make(chan struct{}, 1)
 	engineBot := engine.New(func(_ context.Context, c *engine.Context) error {
