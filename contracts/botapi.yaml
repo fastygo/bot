@@ -5,7 +5,7 @@
 # A bot written for api.telegram.org against "portable" methods switches between the messenger, pkg/local and real
 # Telegram by changing only the server URL and the token.
 bot_api: "10.5"
-upstream: github.com/go-telegram/bot v1.31.1
+upstream: github.com/go-telegram/bot v1.33.0
 
 # Param status: honoured (acted on), ignored (accepted and has no effect), rejected (a non-empty value answers 400).
 # A map {messenger: …, local: …} gives a per-server status. Every parameter go-telegram/bot sends for a method must

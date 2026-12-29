@@ -62,6 +62,9 @@ are listed with upgrade steps in [MIGRATION.md](MIGRATION.md).
 
 ### Changed
 
+- `github.com/go-telegram/bot` upgraded from v1.31.1 to v1.33.0; `contracts/botapi.yaml`
+  reviewed against it: no parameter of a contract method and no compared model changed.
+
 - `github.com/go-telegram/bot` upgraded to v1.31.1 and now used only by
   `telegram.NewGoTelegramBot` and an interop test.
 - `engine.Bot.Handle` returns `[]botapi.Method`.

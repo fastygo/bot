@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/fastygo/panel v0.2.0
-	github.com/go-telegram/bot v1.31.1
+	github.com/go-telegram/bot v1.33.0
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	go.laravel.com v0.2.0
